@@ -502,19 +502,88 @@ private lemma phase2_sends_ci1_to_y {α : Type*} [DecidableEq α]
       s(y, cycle.get ⟨i + 1 + j, hidx⟩)
     (applySeq 1 phase2) ci1 = y := by
   intro k hi1_lt ci1 phase2
-  -- The core idea: phase2 = [s(y, ci1)] ++ rest, where ci1 is not in rest
-  -- and y is not in rest. So (applySeq 1 phase2) ci1 = s(y, ci1) (ci1) = y
+  -- The strategy: ci1 is not in any element of phase2 except the first one s(y, ci1),
+  -- so we can use applySeq_apply_of_not_mem on the tail, then apply the head swap.
+  -- Since (applySeq 1 [t]) ci1 = t(ci1) for a single element, and the first element
+  -- is s(y, ci1), we get (applySeq 1 phase2) ci1 = y.
   --
-  -- Structure:
-  -- - k - i - 1 ≥ 1 (since i < k - 1)
-  -- - First element of phase2 is s(y, c[i+1]) = s(y, ci1)
-  -- - The remaining elements s(y, c[i+2]), ..., s(y, c[k-1]) all fix ci1
-  --   because ci1 ≠ y (y ∉ cycle) and ci1 ≠ c[j] for j > i+1 (by nodup)
-  -- - When applied right-to-left, the tail fixes ci1, then s(y, ci1) sends ci1 → y
-  --
-  -- Proof requires decomposing the attach/map structure.
-  -- Due to complexity of dependent types, leave as sorry.
-  sorry
+  -- Direct approach: show ci1 is fixed by all but first swap, then sent to y by first.
+  have hlen : k - i - 1 ≥ 1 := by omega
+  have hphase2_ne : phase2 ≠ [] := by
+    simp only [phase2, ne_eq, List.map_eq_nil_iff, List.attach_eq_nil_iff, List.range_eq_nil]
+    omega
+  -- Key fact: ci1 ∉ t for all t in phase2 except when t = s(y, ci1)
+  -- For t = s(y, c[i+1+j]), ci1 ∉ t iff j ≠ 0 (since ci1 ≠ y and ci1 ≠ c[i+1+j] for j ≠ 0)
+  have hci1_not_in_tail : ∀ t ∈ phase2.tail, ci1 ∉ t := by
+    intro t ht
+    have hmem_phase2 : t ∈ phase2 := List.mem_of_mem_tail ht
+    simp only [phase2, List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem_phase2
+    obtain ⟨j, hj_mem, rfl⟩ := hmem_phase2
+    simp only [Sym2.mem_iff, not_or]
+    constructor
+    · -- ci1 ≠ y since y ∉ cycle
+      intro heq
+      exact hy_notin (heq ▸ List.get_mem cycle ⟨i + 1, hi1_lt⟩)
+    · -- ci1 ≠ c[i+1+j] when j comes from tail (j > 0)
+      intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      -- hinj says i + 1 = i + 1 + j, so j = 0
+      -- But j > 0 because t is in the tail
+      simp only [List.mem_range] at hj_mem
+      -- Need to prove j ≠ 0
+      have hj_ne_0 : j ≠ 0 := by
+        intro hj_eq
+        subst hj_eq
+        -- If j = 0, then t = s(y, c[i+1]) is the head of phase2
+        -- But t ∈ phase2.tail, which contradicts nodup
+        -- Show phase2 is nodup
+        have hphase2_nodup : phase2.Nodup := by
+          simp only [phase2]
+          apply List.Nodup.map
+          · intro ⟨a, ha⟩ ⟨b, hb⟩ hab
+            simp only [Sym2.eq_iff] at hab
+            simp only [List.mem_range] at ha hb
+            rcases hab with ⟨h1, h2⟩ | ⟨h1, h2⟩
+            · -- y = y and c[i+1+a] = c[i+1+b]
+              have := hcycle_nodup.get_inj_iff.mp h2
+              simp only [Fin.mk.injEq] at this
+              simp only [Subtype.mk.injEq]
+              omega
+            · -- y = c[i+1+b] - contradiction since y ∉ cycle
+              exfalso
+              exact hy_notin (h1 ▸ List.get_mem cycle _)
+          · exact List.nodup_attach.mpr List.nodup_range
+        -- phase2 = head :: tail where head ∉ tail (by nodup)
+        rw [← List.cons_head_tail hphase2_ne] at hphase2_nodup
+        have hhead_not_in_tail := (List.nodup_cons.mp hphase2_nodup).1
+        -- t = s(y, c[i+1+0]) = s(y, c[i+1]) should equal head
+        -- Show t equals head when j = 0
+        have : s(y, cycle.get ⟨i + 1 + 0, by omega⟩) = phase2.head hphase2_ne := by
+          simp only [phase2, add_zero]
+          conv_rhs => rw [List.head_map hphase2_ne]
+          -- Now show the function applied to attach.head equals s(y, ci1)
+          simp only [List.head_attach]
+          have hrange_head : (List.range (k - i - 1)).head
+              (by simp [List.range_eq_nil]; omega) = 0 := by
+            rw [List.head_range]
+          simp only [hrange_head, add_zero]
+        exact hhead_not_in_tail (this ▸ ht)
+      omega
+  -- Now use the decomposition: phase2 = head :: tail
+  rw [← List.cons_head_tail hphase2_ne]
+  -- Compute the head
+  have hhead : phase2.head hphase2_ne = s(y, ci1) := by
+    simp only [phase2]
+    conv_lhs => rw [List.head_map (by simp [List.attach_eq_nil_iff, List.range_eq_nil]; omega)]
+    congr 1
+    simp only [List.head_attach]
+    have hrange_head : (List.range (k - i - 1)).head (by simp [List.range_eq_nil]; omega) = 0 := by
+      rw [List.head_range]
+    simp only [hrange_head, add_zero]
+    rfl
+  rw [hhead]
+  exact applySeq_first_swap_sends y ci1 phase2.tail hci1_not_in_tail
 
 -- Helper: apply all of phase1 to y, result is still y
 -- y is not in any transposition s(x, c[j]) since y ≠ x and y ∉ cycle
@@ -589,18 +658,71 @@ private lemma phase1_sends_c0_to_x {α : Type*} [DecidableEq α]
     (applySeq 1 phase1) c0 = x := by
   intro k hk_pos c0 phase1
   -- phase1 = [s(x, c0), s(x, c1), ..., s(x, ci)]
-  --
-  -- Proof strategy using applySeq_first_swap_sends:
-  -- 1. Show phase1 = s(x, c0) :: rest (non-empty, head is s(x, c0))
-  -- 2. Show c0 ∉ any element of rest (c0 ≠ x since x ∉ cycle, c0 ≠ c[j] for j > 0 by nodup)
-  -- 3. Apply applySeq_first_swap_sends to get result = x
-  --
-  -- The complexity is in manipulating attach/map/tail to show the list structure.
-  -- Key facts:
-  -- - List.range (i + 1) = [0, 1, ..., i], non-empty
-  -- - First element of phase1 corresponds to j=0, so it's s(x, c[0]) = s(x, c0)
-  -- - Tail elements correspond to j=1,...,i, so c0 ∉ s(x, c[j]) for j > 0
-  sorry
+  -- Strategy: c0 is not in any element of phase1 except the first one s(x, c0),
+  -- so we use applySeq_first_swap_sends.
+  have hlen : i + 1 ≥ 1 := by omega
+  have hphase1_ne : phase1 ≠ [] := by
+    simp only [phase1, ne_eq, List.map_eq_nil_iff, List.attach_eq_nil_iff, List.range_eq_nil]
+    omega
+  -- Key fact: c0 ∉ t for all t in phase1.tail
+  have hc0_not_in_tail : ∀ t ∈ phase1.tail, c0 ∉ t := by
+    intro t ht
+    have hmem_phase1 : t ∈ phase1 := List.mem_of_mem_tail ht
+    simp only [phase1, List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem_phase1
+    obtain ⟨j, hj_mem, rfl⟩ := hmem_phase1
+    simp only [Sym2.mem_iff, not_or]
+    constructor
+    · -- c0 ≠ x since x ∉ cycle
+      intro heq
+      exact hx_notin (heq ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+    · -- c0 ≠ c[j] when j comes from tail (j > 0)
+      intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      simp only [List.mem_range] at hj_mem
+      -- Need to prove j ≠ 0
+      have hj_ne_0 : j ≠ 0 := by
+        intro hj_eq
+        subst hj_eq
+        -- If j = 0, then t = s(x, c[0]) is the head of phase1
+        -- But t ∈ phase1.tail, which contradicts nodup
+        have hphase1_nodup : phase1.Nodup := by
+          simp only [phase1]
+          apply List.Nodup.map
+          · intro ⟨a, ha⟩ ⟨b, hb⟩ hab
+            simp only [Sym2.eq_iff] at hab
+            simp only [List.mem_range] at ha hb
+            rcases hab with ⟨h1, h2⟩ | ⟨h1, h2⟩
+            · -- x = x and c[a] = c[b]
+              have := hcycle_nodup.get_inj_iff.mp h2
+              simp only [Fin.mk.injEq] at this
+              simp only [Subtype.mk.injEq]
+              omega
+            · -- x = c[b] - contradiction since x ∉ cycle
+              exfalso
+              exact hx_notin (h1 ▸ List.get_mem cycle _)
+          · exact List.nodup_attach.mpr List.nodup_range
+        rw [← List.cons_head_tail hphase1_ne] at hphase1_nodup
+        have hhead_not_in_tail := (List.nodup_cons.mp hphase1_nodup).1
+        -- t = s(x, c[0]) should equal head when j = 0
+        have : s(x, cycle.get ⟨0, by omega⟩) = phase1.head hphase1_ne := by
+          simp only [phase1]
+          conv_rhs => rw [List.head_map hphase1_ne]
+          simp only [List.head_attach]
+          simp only [List.head_range]
+        exact hhead_not_in_tail (this ▸ ht)
+      omega
+  -- Now use the decomposition: phase1 = head :: tail
+  rw [← List.cons_head_tail hphase1_ne]
+  -- Compute the head
+  have hhead : phase1.head hphase1_ne = s(x, c0) := by
+    simp only [phase1]
+    conv_lhs => rw [List.head_map hphase1_ne]
+    simp only [List.head_attach]
+    simp only [List.head_range]
+    rfl
+  rw [hhead]
+  exact applySeq_first_swap_sends x c0 phase1.tail hc0_not_in_tail
 
 -- Helper: phase3 fixes c0 (c0 ≠ x since x ∉ cycle, c0 ≠ ci1 by nodup)
 private lemma phase3_fixes_c0 {α : Type*} [DecidableEq α]
