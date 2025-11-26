@@ -118,6 +118,11 @@ See `PROOF_PLAN.md` for detailed proof status, including which lemmas are comple
 - A "swap" means applying `Equiv.swap a b`
 - Cycle permutation via `List.formPerm`
 
+## Working practices
+
+- When working on a complex or difficult theorem, a good approach is to decompose it using helper lemmas, then leave those lemmas unproved using `sorry` to revisit later. This is much better than creating a single huge unmanageable theorem, or quitting work on the proof because you are stuck. 
+- When working on several theorems, do not EVER quit working on a difficult theorem and move on to the next theorem. Instead keep working, or if you are stuck, ask for user input / feedback. 
+
 ## References
 
 - [Futurama Theorem - Infosphere](https://theinfosphere.org/Futurama_theorem) — includes the original chalkboard proof image from the episode

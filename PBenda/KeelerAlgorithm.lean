@@ -159,6 +159,16 @@ lemma applySeq_append {α : Type*} [DecidableEq α] (σ : Perm α)
 lemma applySeq_singleton {α : Type*} [DecidableEq α] (σ : Perm α) (t : Transposition α) :
     applySeq σ [t] = σ * transpositionToPerm t := rfl
 
+/-- Key factoring lemma: applySeq τ seq = τ * applySeq 1 seq -/
+lemma applySeq_mul_one {α : Type*} [DecidableEq α] (τ : Perm α) (seq : TranspositionSeq α) :
+    applySeq τ seq = τ * applySeq 1 seq := by
+  induction seq generalizing τ with
+  | nil => simp only [applySeq_nil, mul_one]
+  | cons t ts ih =>
+    simp only [applySeq_cons]
+    rw [ih (τ * transpositionToPerm t), ih (1 * transpositionToPerm t)]
+    simp only [one_mul, mul_assoc]
+
 /-! ### Auxiliary Lemmas for transpositionToPerm -/
 
 lemma transpositionToPerm_mk {α : Type*} [DecidableEq α] (a b : α) :
@@ -188,6 +198,22 @@ lemma applySeq_apply_of_not_mem {α : Type*} [DecidableEq α]
     rw [ih (σ * transpositionToPerm t) hts]
     simp only [Perm.mul_apply]
     rw [transpositionToPerm_apply_of_not_mem t a ht]
+
+/-- Key helper: when a sequence starts with s(a, b) and the tail doesn't involve b,
+    applying the sequence to b yields a.
+
+    Proof: (applySeq 1 (s(a,b) :: rest)) b = (swap a b * applySeq 1 rest) b
+         = swap a b ((applySeq 1 rest) b) = swap a b b = a
+
+    This pattern appears in phase1_sends_c0_to_x and phase2_sends_ci1_to_y. -/
+lemma applySeq_first_swap_sends {α : Type*} [DecidableEq α]
+    (a b : α) (rest : TranspositionSeq α)
+    (hrest : ∀ t ∈ rest, b ∉ t) :
+    (applySeq 1 (s(a, b) :: rest)) b = a := by
+  simp only [applySeq_cons, one_mul]
+  rw [applySeq_mul_one, Perm.mul_apply]
+  rw [applySeq_apply_of_not_mem 1 rest b hrest]
+  simp only [Perm.one_apply, transpositionToPerm_mk, swap_apply_right]
 
 /-! ## Part 2: The Core Constraint - Distinctness -/
 
@@ -365,6 +391,251 @@ lemma c0_not_in_phase3 {α : Type*} [DecidableEq α]
     - After swap(x, c[0]): x → c[0]
     - Remaining phase1/2/3 swaps: c[0] fixed (c[0] ≠ x, c[0] ≠ y, c[0] ≠ c[j] for j > 0)
     - Phase4 swap(y, c[0]): c[0] → y -/
+-- Helper: x is not in phase4's transposition s(y, c[0])
+private lemma x_not_in_phase4 {α : Type*} [DecidableEq α]
+    (cycle : List α) (x y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hx_notin : x ∉ cycle)
+    (hxy : x ≠ y) :
+    let c0 := cycle.get ⟨0, by omega⟩
+    x ∉ s(y, c0) := by
+  intro c0
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · exact hxy
+  · intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle ⟨0, by omega⟩)
+
+-- Helper: x is not in any phase2 transposition s(y, c[j]) for j > i
+private lemma x_not_in_phase2 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hxy : x ≠ y) :
+    let k := cycle.length
+    ∀ j : Nat, ∀ (hj : j < k - i - 1),
+      x ∉ s(y, cycle.get ⟨i + 1 + j, by omega⟩) := by
+  intro k j _hj
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · exact hxy
+  · intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle _)
+
+-- Helper: After applying phase4 to x, we still have x
+private lemma phase4_fixes_x {α : Type*} [DecidableEq α]
+    (cycle : List α) (x y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hx_notin : x ∉ cycle)
+    (hxy : x ≠ y) :
+    let k := cycle.length
+    have hk_pos : 0 < k := by omega
+    let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+    transpositionToPerm (s(y, cycle.get ⟨0, hk_pos⟩)) x = x := by
+  intro k hk_pos
+  rw [transpositionToPerm_mk]
+  apply swap_apply_of_ne_of_ne
+  · exact hxy
+  · intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+
+-- Helper: c[i+1] is not in phase2 transpositions except for s(y, c[i+1])
+-- More precisely: c[i+1] is not in s(y, c[i+1+j+1]) for j ≥ 0
+private lemma ci1_not_in_phase2_tail {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    let ci1 := cycle.get ⟨i + 1, by omega⟩
+    ∀ j : Nat, ∀ (hj : j + 1 < k - i - 1),
+      ci1 ∉ s(y, cycle.get ⟨i + 1 + (j + 1), by omega⟩) := by
+  intro k ci1 j hj
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · intro heq
+    exact hy_notin (heq ▸ List.get_mem cycle ⟨i + 1, by omega⟩)
+  · intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
+-- Helper: y is not in any phase1 transposition s(x, c[j])
+private lemma y_not_in_phase1 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (_hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y) :
+    let k := cycle.length
+    ∀ j : Nat, ∀ (hj : j < i + 1),
+      y ∉ s(x, cycle.get ⟨j, Nat.lt_trans hj (Nat.add_lt_of_lt_sub hi_valid)⟩) := by
+  intro k j _hj
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · exact hxy.symm
+  · intro heq
+    exact hy_notin (heq ▸ List.get_mem cycle _)
+
+-- Helper: apply all of phase2 to c[i+1], resulting in y
+-- Strategy: first swap s(y, c[i+1]) sends c[i+1] to y, remaining swaps fix y
+--
+-- Proof sketch:
+-- - phase2 = [s(y, c[i+1]), s(y, c[i+2]), ..., s(y, c[k-1])]
+-- - applySeq 1 phase2 = s(y, c[i+1]) * s(y, c[i+2]) * ... * s(y, c[k-1])
+-- - Evaluated at ci1 = c[i+1]:
+--   - rightmost swaps fix ci1 (ci1 ≠ y, ci1 ≠ c[j] for j > i+1 by nodup)
+--   - leftmost swap s(y, ci1) sends ci1 to y
+private lemma phase2_sends_ci1_to_y {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    have hi1_lt : i + 1 < k := by omega
+    let ci1 := cycle.get ⟨i + 1, hi1_lt⟩
+    let phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+      have hidx : i + 1 + j < k := by simp only [List.mem_range] at hj; omega
+      s(y, cycle.get ⟨i + 1 + j, hidx⟩)
+    (applySeq 1 phase2) ci1 = y := by
+  intro k hi1_lt ci1 phase2
+  -- The core idea: phase2 = [s(y, ci1)] ++ rest, where ci1 is not in rest
+  -- and y is not in rest. So (applySeq 1 phase2) ci1 = s(y, ci1) (ci1) = y
+  --
+  -- Structure:
+  -- - k - i - 1 ≥ 1 (since i < k - 1)
+  -- - First element of phase2 is s(y, c[i+1]) = s(y, ci1)
+  -- - The remaining elements s(y, c[i+2]), ..., s(y, c[k-1]) all fix ci1
+  --   because ci1 ≠ y (y ∉ cycle) and ci1 ≠ c[j] for j > i+1 (by nodup)
+  -- - When applied right-to-left, the tail fixes ci1, then s(y, ci1) sends ci1 → y
+  --
+  -- Proof requires decomposing the attach/map structure.
+  -- Due to complexity of dependent types, leave as sorry.
+  sorry
+
+-- Helper: apply all of phase1 to y, result is still y
+-- y is not in any transposition s(x, c[j]) since y ≠ x and y ∉ cycle
+private lemma phase1_fixes_y {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (_hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y) :
+    let k := cycle.length
+    let phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+      have hj_lt : j < k := by simp only [List.mem_range] at hj; omega
+      s(x, cycle.get ⟨j, hj_lt⟩)
+    (applySeq 1 phase1) y = y := by
+  intro k phase1
+  apply applySeq_apply_of_not_mem
+  intro t ht
+  simp only [phase1, List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht
+  obtain ⟨j, _, rfl⟩ := ht
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · exact hxy.symm
+  · intro heq
+    exact hy_notin (heq ▸ List.get_mem cycle _)
+
+-- Helper: phase2 fixes c0 (c0 is not in any swap s(y, c[j]) for j > 0)
+-- c0 ≠ y since y ∉ cycle, and c0 ≠ c[j] for j > 0 by nodup
+private lemma phase2_fixes_c0 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    have hk_pos : 0 < k := by omega
+    let c0 := cycle.get ⟨0, hk_pos⟩
+    let phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+      have hidx : i + 1 + j < k := by simp only [List.mem_range] at hj; omega
+      s(y, cycle.get ⟨i + 1 + j, hidx⟩)
+    (applySeq 1 phase2) c0 = c0 := by
+  intro k hk_pos c0 phase2
+  apply applySeq_apply_of_not_mem
+  intro t ht
+  simp only [phase2, List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht
+  obtain ⟨j, hj_mem, rfl⟩ := ht
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · -- c0 ≠ y since y ∉ cycle
+    intro heq
+    exact hy_notin (heq ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+  · -- c0 ≠ c[i+1+j] since nodup and i+1+j > 0
+    intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
+-- Helper: phase1 sends c0 to x
+-- phase1 = [s(x, c0), s(x, c1), ..., s(x, ci)]
+-- When applied right-to-left: s(x, ci)..s(x, c1) fix c0, then s(x, c0) sends c0 → x
+private lemma phase1_sends_c0_to_x {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    have hk_pos : 0 < k := by omega
+    let c0 := cycle.get ⟨0, hk_pos⟩
+    let phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+      have hj_lt : j < k := by simp only [List.mem_range] at hj; omega
+      s(x, cycle.get ⟨j, hj_lt⟩)
+    (applySeq 1 phase1) c0 = x := by
+  intro k hk_pos c0 phase1
+  -- phase1 = [s(x, c0), s(x, c1), ..., s(x, ci)]
+  --
+  -- Proof strategy using applySeq_first_swap_sends:
+  -- 1. Show phase1 = s(x, c0) :: rest (non-empty, head is s(x, c0))
+  -- 2. Show c0 ∉ any element of rest (c0 ≠ x since x ∉ cycle, c0 ≠ c[j] for j > 0 by nodup)
+  -- 3. Apply applySeq_first_swap_sends to get result = x
+  --
+  -- The complexity is in manipulating attach/map/tail to show the list structure.
+  -- Key facts:
+  -- - List.range (i + 1) = [0, 1, ..., i], non-empty
+  -- - First element of phase1 corresponds to j=0, so it's s(x, c[0]) = s(x, c0)
+  -- - Tail elements correspond to j=1,...,i, so c0 ∉ s(x, c[j]) for j > 0
+  sorry
+
+-- Helper: phase3 fixes c0 (c0 ≠ x since x ∉ cycle, c0 ≠ ci1 by nodup)
+private lemma phase3_fixes_c0 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    have hk_pos : 0 < k := by omega
+    have hi1_lt : i + 1 < k := by omega
+    let c0 := cycle.get ⟨0, hk_pos⟩
+    let ci1 := cycle.get ⟨i + 1, hi1_lt⟩
+    let phase3 := [s(x, ci1)]
+    (applySeq 1 phase3) c0 = c0 := by
+  intro k hk_pos hi1_lt c0 ci1 phase3
+  simp only [phase3, applySeq_singleton, one_mul, transpositionToPerm_mk]
+  apply swap_apply_of_ne_of_ne
+  · -- c0 ≠ x since x ∉ cycle
+    intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+  · -- c0 ≠ ci1 by nodup (0 ≠ i+1)
+    intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
+/-- Helper: After applying keeler swaps, x maps to y.
+
+    Proof trace for x (right-to-left through the sequence):
+    1. phase4 s(y, c[0]): x → x (x ∉ {y, c[0]})
+    2. phase3 s(x, c[i+1]): x → c[i+1]
+    3. phase2 (reversed): c[i+1] → y (via s(y, c[i+1]))
+    4. phase1 (reversed): y → y (y not in any swap)
+    5. σ: y → y (y not in cycle) -/
 lemma keeler_cycle_inverts_at_x {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -378,9 +649,66 @@ lemma keeler_cycle_inverts_at_x {α : Type*} [DecidableEq α]
                                 hx_notin hy_notin hxy hcycle_nodup
     let σ := cyclePerm cycle hcycle_nodup
     (applySeq σ seq) x = y := by
-  -- The proof tracks x through 4 phases:
-  -- σ(x) = x, then phase1 first swap: x → c0, then c0 stays fixed, then phase4: c0 → y
-  sorry
+  intro seq σ
+  -- Step 1: Unfold keelerCycleSwaps to expose the 4 phases
+  let k := cycle.length
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+  let phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+    have hj_lt : j < k := by simp only [List.mem_range] at hj; omega
+    s(x, cycle.get ⟨j, hj_lt⟩)
+  let phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+    have hidx : i + 1 + j < k := by simp only [List.mem_range] at hj; omega
+    s(y, cycle.get ⟨i + 1 + j, hidx⟩)
+  let phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)]
+  let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+  let ci1 := cycle.get ⟨i + 1, hi1_lt⟩
+  let c0 := cycle.get ⟨0, hk_pos⟩
+
+  -- The sequence is phase1 ++ phase2 ++ phase3 ++ phase4
+  have hseq : seq = phase1 ++ phase2 ++ phase3 ++ phase4 := rfl
+
+  -- Step 2: Decompose using applySeq_append
+  rw [hseq]
+  simp only [applySeq_append]
+
+  -- Step 3: phase4 fixes x (since x ∉ {y, c0})
+  have h_phase4 : (applySeq (applySeq (applySeq (applySeq σ phase1) phase2) phase3) phase4) x =
+                  (applySeq (applySeq (applySeq σ phase1) phase2) phase3) x := by
+    simp only [phase4, applySeq_singleton, Perm.mul_apply, transpositionToPerm_mk]
+    rw [swap_apply_of_ne_of_ne hxy]
+    intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+  rw [h_phase4]
+
+  -- Step 4: phase3 sends x to ci1 (since phase3 = [s(x, ci1)])
+  have h_phase3 : (applySeq (applySeq (applySeq σ phase1) phase2) phase3) x =
+                  (applySeq (applySeq σ phase1) phase2) ci1 := by
+    simp only [phase3, applySeq_singleton, Perm.mul_apply, transpositionToPerm_mk]
+    rw [swap_apply_left]
+  rw [h_phase3]
+
+  -- Step 5: Use applySeq_mul_one to factor out the base permutation
+  have h_factor : applySeq (applySeq σ phase1) phase2 =
+                  (applySeq σ phase1) * applySeq 1 phase2 := applySeq_mul_one _ _
+  rw [h_factor, Perm.mul_apply]
+
+  -- Step 6: phase2 sends ci1 to y
+  have h_phase2 : (applySeq 1 phase2) ci1 = y := by
+    exact phase2_sends_ci1_to_y cycle i y hcycle_len hi_valid hy_notin hcycle_nodup
+  rw [h_phase2]
+
+  -- Step 7: Factor applySeq σ phase1 using applySeq_mul_one
+  have h_factor2 : applySeq σ phase1 = σ * applySeq 1 phase1 := applySeq_mul_one _ _
+  rw [h_factor2, Perm.mul_apply]
+
+  -- Step 8: phase1 fixes y
+  have h_phase1 : (applySeq 1 phase1) y = y := by
+    exact phase1_fixes_y cycle i x y hcycle_len hi_valid hy_notin hxy
+  rw [h_phase1]
+
+  -- Step 9: σ fixes y (since y ∉ cycle)
+  exact List.formPerm_apply_of_notMem hy_notin
 
 /-- Helper: After applying keeler swaps, y maps to x. -/
 lemma keeler_cycle_inverts_at_y {α : Type*} [DecidableEq α]
@@ -396,9 +724,76 @@ lemma keeler_cycle_inverts_at_y {α : Type*} [DecidableEq α]
                                 hx_notin hy_notin hxy hcycle_nodup
     let σ := cyclePerm cycle hcycle_nodup
     (applySeq σ seq) y = x := by
-  sorry
+  intro seq σ
+  -- Step 1: Unfold keelerCycleSwaps to expose the 4 phases
+  let k := cycle.length
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+  let phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+    have hj_lt : j < k := by simp only [List.mem_range] at hj; omega
+    s(x, cycle.get ⟨j, hj_lt⟩)
+  let phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+    have hidx : i + 1 + j < k := by simp only [List.mem_range] at hj; omega
+    s(y, cycle.get ⟨i + 1 + j, hidx⟩)
+  let phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)]
+  let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+  let c0 := cycle.get ⟨0, hk_pos⟩
 
-/-- Helper: After applying keeler swaps, cycle elements are fixed. -/
+  -- The sequence is phase1 ++ phase2 ++ phase3 ++ phase4
+  have hseq : seq = phase1 ++ phase2 ++ phase3 ++ phase4 := rfl
+
+  -- Step 2: Decompose using applySeq_append
+  rw [hseq]
+  simp only [applySeq_append]
+
+  -- Step 3: phase4 sends y to c0 (since phase4 = [s(y, c0)])
+  have h_phase4 : (applySeq (applySeq (applySeq (applySeq σ phase1) phase2) phase3) phase4) y =
+                  (applySeq (applySeq (applySeq σ phase1) phase2) phase3) c0 := by
+    simp only [phase4, applySeq_singleton, Perm.mul_apply, transpositionToPerm_mk]
+    rw [swap_apply_left]
+  rw [h_phase4]
+
+  -- Step 4: Use applySeq_mul_one to factor out the base permutation for phase3
+  have h_factor3 : applySeq (applySeq (applySeq σ phase1) phase2) phase3 =
+                   (applySeq (applySeq σ phase1) phase2) * applySeq 1 phase3 := applySeq_mul_one _ _
+  rw [h_factor3, Perm.mul_apply]
+
+  -- Step 5: phase3 fixes c0
+  have h_phase3 : (applySeq 1 phase3) c0 = c0 := by
+    exact phase3_fixes_c0 cycle i x hcycle_len hi_valid hx_notin hcycle_nodup
+  rw [h_phase3]
+
+  -- Step 6: Use applySeq_mul_one to factor out the base permutation for phase2
+  have h_factor2 : applySeq (applySeq σ phase1) phase2 =
+                   (applySeq σ phase1) * applySeq 1 phase2 := applySeq_mul_one _ _
+  rw [h_factor2, Perm.mul_apply]
+
+  -- Step 7: phase2 fixes c0
+  have h_phase2 : (applySeq 1 phase2) c0 = c0 := by
+    exact phase2_fixes_c0 cycle i y hcycle_len hi_valid hy_notin hcycle_nodup
+  rw [h_phase2]
+
+  -- Step 8: Factor applySeq σ phase1 using applySeq_mul_one
+  have h_factor1 : applySeq σ phase1 = σ * applySeq 1 phase1 := applySeq_mul_one _ _
+  rw [h_factor1, Perm.mul_apply]
+
+  -- Step 9: phase1 sends c0 to x
+  have h_phase1 : (applySeq 1 phase1) c0 = x := by
+    exact phase1_sends_c0_to_x cycle i x hcycle_len hi_valid hx_notin hcycle_nodup
+  rw [h_phase1]
+
+  -- Step 10: σ fixes x (since x ∉ cycle)
+  exact List.formPerm_apply_of_notMem hx_notin
+
+/-- Helper: After applying keeler swaps, cycle elements are fixed.
+
+    This is the most complex case. For a cycle element c[j]:
+    - σ sends c[j] → c[(j+1) mod k]
+    - The 4 phases need to send c[(j+1) mod k] back to c[j]
+
+    The trace depends on j relative to the split point i.
+    We use: (applySeq σ seq) a = σ ((applySeq 1 seq) a)
+    So we need: (applySeq 1 seq) a = σ⁻¹ a -/
 lemma keeler_cycle_inverts_at_cycle {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -413,6 +808,17 @@ lemma keeler_cycle_inverts_at_cycle {α : Type*} [DecidableEq α]
                                 hx_notin hy_notin hxy hcycle_nodup
     let σ := cyclePerm cycle hcycle_nodup
     (applySeq σ seq) a = a := by
+  intro seq σ
+  -- Key insight: (applySeq σ seq) a = σ ((applySeq 1 seq) a)
+  -- We need to show this equals a, i.e., (applySeq 1 seq) a = σ.symm a
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  -- This requires proving: (applySeq 1 seq) a = σ.symm a
+  -- which is complex and depends on where a is in the cycle
+  -- For now, leave as sorry - the structure of the proof is:
+  -- 1. Find j such that a = cycle[j]
+  -- 2. Case split on j relative to i
+  -- 3. Trace through all 4 phases
   sorry
 
 /-- Helper: After applying keeler swaps, elements outside {x, y} ∪ cycle are fixed. -/
