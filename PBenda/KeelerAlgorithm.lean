@@ -219,13 +219,13 @@ def keelerCycleSwaps {α : Type*} [DecidableEq α]
     (cycle : List α)
     (i : Nat)
     (x y : α)
-    (hcycle_nonempty : cycle ≠ [])
+    (_hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
     (hi_valid : i < cycle.length - 1)
-    (hx_notin : x ∉ cycle)
-    (hy_notin : y ∉ cycle)
-    (hxy : x ≠ y)
-    (hcycle_nodup : cycle.Nodup) : TranspositionSeq α :=
+    (_hx_notin : x ∉ cycle)
+    (_hy_notin : y ∉ cycle)
+    (_hxy : x ≠ y)
+    (_hcycle_nodup : cycle.Nodup) : TranspositionSeq α :=
   let k := cycle.length
   have hk_pos : 0 < k := by omega
   have hi1_lt : i + 1 < k := by omega
@@ -652,14 +652,248 @@ noncomputable def decomposePerm {α : Type*} [DecidableEq α] [Fintype α]
   ) ([], ∅)
   cycles.reverse
 
+/-- Elements in the accumulator are preserved in the go result. -/
+private lemma orbitList_go_mem_of_mem_acc {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
+    (a : α) (ha : a ∈ acc) :
+    a ∈ orbitList.go σ start fuel current acc := by
+  induction fuel generalizing current acc with
+  | zero => simp only [orbitList.go, List.mem_reverse]; exact ha
+  | succ n ih =>
+    simp only [orbitList.go]
+    split_ifs with heq
+    · simp only [List.mem_reverse, List.mem_cons]; right; exact ha
+    · apply ih; simp only [List.mem_cons]; right; exact ha
+
+/-- The current element is in the result (when fuel > 0). -/
+private lemma orbitList_go_mem_current {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
+    (hfuel : fuel > 0) :
+    current ∈ orbitList.go σ start fuel current acc := by
+  cases fuel with
+  | zero => omega
+  | succ n =>
+    simp only [orbitList.go]
+    split_ifs with heq
+    · simp only [List.mem_reverse]; exact List.mem_cons_self
+    · apply orbitList_go_mem_of_mem_acc; exact List.mem_cons_self
+
+/-- Helper: The go function maintains nodup property.
+
+    Key invariants track that acc is a contiguous segment of the orbit from start,
+    and current is the next element to add. -/
+private lemma orbitList_go_nodup {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
+    (hacc_nodup : acc.Nodup)
+    (hcurrent_notin : current ∉ acc)
+    (hinit : acc = [] → current = start)
+    (hinv : acc = [] ∨ σ.symm current ∈ acc)
+    (hback : ∀ e ∈ acc, e ≠ start → σ.symm e ∈ acc) :
+    (orbitList.go σ start fuel current acc).Nodup := by
+  induction fuel generalizing current acc with
+  | zero =>
+    simp only [orbitList.go]
+    exact List.nodup_reverse.mpr hacc_nodup
+  | succ n ih =>
+    simp only [orbitList.go]
+    split_ifs with heq
+    · -- Cycle complete: return (current :: acc).reverse
+      rw [List.nodup_reverse]
+      exact List.nodup_cons.mpr ⟨hcurrent_notin, hacc_nodup⟩
+    · -- Continue: need to show σ current ∉ (current :: acc)
+      apply ih
+      · exact List.nodup_cons.mpr ⟨hcurrent_notin, hacc_nodup⟩
+      · simp only [List.mem_cons, not_or]
+        constructor
+        · -- σ current ≠ current: fixed points contradict orbit structure
+          intro heq_curr
+          rcases hinv with hacc_empty | hinv_mem
+          · -- If acc = [], current = start, but σ start = start contradicts heq
+            have hcurr_start := hinit hacc_empty
+            rw [hcurr_start] at heq_curr heq
+            exact heq heq_curr
+          · -- If σ current = current, then σ.symm current = current ∈ acc
+            have hsymm : σ.symm current = current := by
+              have h := congr_arg σ.symm heq_curr
+              simp only [Equiv.symm_apply_apply] at h
+              exact h.symm
+            rw [hsymm] at hinv_mem
+            exact hcurrent_notin hinv_mem
+        · -- σ current ∉ acc: by backward closure, σ current ∈ acc implies current ∈ acc
+          intro hin_acc
+          rcases hinv with hacc_empty | _
+          · rw [hacc_empty] at hin_acc; exact List.not_mem_nil hin_acc
+          · have hcurr_in := hback (σ current) hin_acc heq
+            simp only [Equiv.symm_apply_apply] at hcurr_in
+            exact hcurrent_notin hcurr_in
+      · intro hcons_empty; exact (List.cons_ne_nil current acc hcons_empty).elim
+      · right; simp only [Equiv.symm_apply_apply]; exact List.mem_cons_self
+      · intro e he hne
+        simp only [List.mem_cons] at he ⊢
+        rcases he with rfl | he_acc
+        · rcases hinv with hacc_empty | hinv_mem
+          · exact (hne (hinit hacc_empty)).elim
+          · right; exact hinv_mem
+        · right; exact hback e he_acc hne
+
+/-- orbitList produces a list without duplicates.
+
+    Proof: Each element in the orbit is σ^k(start) for distinct k values.
+    Since σ is a bijection, these are all distinct until we cycle back to start. -/
+lemma orbitList_nodup {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) :
+    (orbitList σ start fuel).Nodup := by
+  simp only [orbitList]
+  apply orbitList_go_nodup
+  · exact List.nodup_nil
+  · exact List.not_mem_nil
+  · intro _; rfl
+  · left; rfl
+  · intro e he; exact (List.not_mem_nil he).elim
+
+/-- The start element is always in its orbit (when fuel > 0). -/
+lemma start_mem_orbitList {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (hfuel : fuel > 0) :
+    start ∈ orbitList σ start fuel := by
+  simp only [orbitList]
+  exact orbitList_go_mem_current σ start fuel start [] hfuel
+
+/-- If two orbits share an element, they have the same elements.
+    This follows from the fact that orbits are equivalence classes under the
+    relation "reachable by repeated application of σ". -/
+lemma orbitList_eq_of_mem {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (a b : α) (fuel : ℕ)
+    (hab : a ∈ orbitList σ b fuel) :
+    (orbitList σ a fuel).toFinset = (orbitList σ b fuel).toFinset := by
+  sorry
+
+/-- Helper: foldl invariant for decomposePerm.
+
+    After processing elements, the accumulated cycles satisfy all required properties.
+    The key insight is that `seen` is a superset of cycle elements, and is closed under orbits. -/
+private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (elems : List α)
+    (init_cycles : List (List α)) (init_seen : Finset α)
+    -- Invariant: all cycles have length ≥ 2
+    (hinit_len : ∀ c ∈ init_cycles, c.length ≥ 2)
+    -- Invariant: all cycles are nodup
+    (hinit_nodup : ∀ c ∈ init_cycles, c.Nodup)
+    -- Invariant: cycles are pairwise disjoint
+    (hinit_pairwise : init_cycles.Pairwise List.Disjoint)
+    -- Invariant: cycle elements are in seen
+    (hinit_cycles_in_seen : ∀ c ∈ init_cycles, ∀ a ∈ c, a ∈ init_seen)
+    -- Invariant: seen is closed under orbits (if a ∈ seen, then orbit(a) ⊆ seen)
+    (hinit_seen_closed : ∀ a ∈ init_seen, (orbitList σ a (Fintype.card α)).toFinset ⊆ init_seen) :
+    let (cycles, _seen) := elems.foldl (fun (acc : List (List α) × Finset α) elem =>
+      let (cycles, seen) := acc
+      if elem ∈ seen then (cycles, seen)
+      else
+        let orbit := orbitList σ elem (Fintype.card α)
+        let newSeen := seen ∪ orbit.toFinset
+        if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
+        else (cycles, newSeen)
+    ) (init_cycles, init_seen)
+    (∀ c ∈ cycles, c.length ≥ 2) ∧
+    (∀ c ∈ cycles, c.Nodup) ∧
+    cycles.Pairwise List.Disjoint := by
+  induction elems generalizing init_cycles init_seen with
+  | nil => exact ⟨hinit_len, hinit_nodup, hinit_pairwise⟩
+  | cons e es ih =>
+    simp only [List.foldl_cons]
+    split_ifs with h_seen h_len
+    -- Case 1: e already seen → state unchanged
+    · exact ih init_cycles init_seen hinit_len hinit_nodup hinit_pairwise
+        hinit_cycles_in_seen hinit_seen_closed
+    -- Case 2: e not seen, orbit.length ≥ 2 → add orbit
+    · apply ih
+      -- length ≥ 2
+      · intro c hc
+        simp only [List.mem_cons] at hc
+        rcases hc with rfl | hc_old
+        · exact h_len
+        · exact hinit_len c hc_old
+      -- nodup
+      · intro c hc
+        simp only [List.mem_cons] at hc
+        rcases hc with rfl | hc_old
+        · exact orbitList_nodup σ e (Fintype.card α)
+        · exact hinit_nodup c hc_old
+      -- pairwise disjoint
+      · constructor
+        · -- New orbit is disjoint from all old cycles
+          intro c hc_old a ha_orbit ha_c
+          -- a is in orbit of e and also in old cycle c
+          -- Old cycles are subsets of init_seen
+          have ha_in_init : a ∈ init_seen := hinit_cycles_in_seen c hc_old a ha_c
+          -- Since seen is closed under orbits, orbit(a) ⊆ seen
+          have horbit_a_in_seen := hinit_seen_closed a ha_in_init
+          -- orbit(e) = orbit(a) since a ∈ orbit(e)
+          have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit
+          -- e ∈ orbit(e)
+          have he_orbit : e ∈ orbitList σ e (Fintype.card α) := by
+            apply start_mem_orbitList
+            exact Fintype.card_pos_iff.mpr ⟨e⟩
+          -- e ∈ orbit(a) (since orbit(e) = orbit(a))
+          have he_in_orbit_a : e ∈ (orbitList σ a (Fintype.card α)).toFinset := by
+            rw [horbit_eq]
+            simp only [List.mem_toFinset]
+            exact he_orbit
+          -- Therefore e ∈ seen
+          have he_in_seen : e ∈ init_seen := horbit_a_in_seen he_in_orbit_a
+          -- Contradiction with h_seen
+          exact h_seen he_in_seen
+        · exact hinit_pairwise
+      -- cycles_in_seen: new orbit is in new seen, old cycles are in old seen ⊆ new seen
+      · intro c hc a ha
+        simp only [List.mem_cons] at hc
+        simp only [Finset.mem_union, List.mem_toFinset]
+        rcases hc with rfl | hc_old
+        · right; exact ha
+        · left; exact hinit_cycles_in_seen c hc_old a ha
+      -- seen_closed: new seen is closed under orbits
+      · intro a ha_new
+        simp only [Finset.mem_union, List.mem_toFinset] at ha_new
+        intro b hb
+        simp only [Finset.mem_union, List.mem_toFinset]
+        rcases ha_new with ha_old | ha_orbit_e
+        · -- a was already in seen, so orbit(a) ⊆ seen ⊆ new_seen
+          left
+          exact hinit_seen_closed a ha_old hb
+        · -- a is in orbit(e), so orbit(a) = orbit(e)
+          have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit_e
+          right
+          rw [← List.mem_toFinset, ← horbit_eq]
+          exact hb
+    -- Case 3: e not seen, orbit.length < 2 → don't add, but update seen
+    · apply ih
+      · exact hinit_len
+      · exact hinit_nodup
+      · exact hinit_pairwise
+      -- cycles_in_seen: old cycles stay in larger seen
+      · intro c hc a ha
+        simp only [Finset.mem_union, List.mem_toFinset]
+        left
+        exact hinit_cycles_in_seen c hc a ha
+      -- seen_closed: same argument as Case 2
+      · intro a ha_new
+        simp only [Finset.mem_union, List.mem_toFinset] at ha_new
+        intro b hb
+        simp only [Finset.mem_union, List.mem_toFinset]
+        rcases ha_new with ha_old | ha_orbit_e
+        · left; exact hinit_seen_closed a ha_old hb
+        · have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit_e
+          right
+          rw [← List.mem_toFinset, ← horbit_eq]
+          exact hb
+
 /-- Theorem: decomposePerm produces a valid cycle decomposition.
 
     The result satisfies all CycleDecomposition invariants.
 
     Proof sketch:
-    1. Non-empty: orbitList always contains at least the starting element
+    1. Non-empty: follows from length ≥ 2
     2. Length ≥ 2: we only include orbits with length ≥ 2 in the filter
-    3. Nodup: orbit elements are distinct (σ is bijective, orbit closes before repeat)
+    3. Nodup: orbit elements are distinct (follows from orbitList_nodup)
     4. Pairwise disjoint: tracked via `seen` set; different orbits don't share elements -/
 theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
     let cycles := decomposePerm σ
@@ -667,7 +901,32 @@ theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Per
     (∀ c ∈ cycles, c.length ≥ 2) ∧
     (∀ c ∈ cycles, c.Nodup) ∧
     cycles.Pairwise List.Disjoint := by
-  sorry
+  simp only [decomposePerm]
+  -- Apply the foldl invariant lemma
+  have hinv := decomposePerm_foldl_invariant σ σ.support.toList [] ∅
+    (fun _ h => (List.not_mem_nil h).elim)
+    (fun _ h => (List.not_mem_nil h).elim)
+    List.Pairwise.nil
+    (fun _ h => (List.not_mem_nil h).elim)
+    (fun _ h => absurd h (Finset.notMem_empty _))
+  obtain ⟨h_len, h_nodup, h_pairwise⟩ := hinv
+  -- The result is cycles.reverse
+  refine ⟨?_, ?_, ?_, ?_⟩
+  -- nonempty: follows from length ≥ 2
+  · intro c hc
+    have hlen := h_len c (List.mem_reverse.mp hc)
+    intro heq
+    rw [heq] at hlen
+    simp at hlen
+  -- length ≥ 2
+  · intro c hc
+    exact h_len c (List.mem_reverse.mp hc)
+  -- nodup
+  · intro c hc
+    exact h_nodup c (List.mem_reverse.mp hc)
+  -- pairwise disjoint: reverse preserves pairwise
+  · rw [List.pairwise_reverse]
+    exact h_pairwise.imp (fun hd => List.disjoint_comm.mp hd)
 
 /-- Construct a CycleDecomposition from a permutation. -/
 noncomputable def toCycleDecomposition {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :

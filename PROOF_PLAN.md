@@ -22,8 +22,10 @@ This document outlines the plan for completing the formal proofs of the Futurama
 - **`keeler_cycle_length`** - exactly k+2 transpositions for k-cycle ✅
 - **`keeler_cycle_involves_helper`** - every swap uses x or y ✅
 - **`keeler_cycle_no_xy_swap`** - {x,y} never appears in sequence ✅
-
 - **`keeler_cycle_distinct`** - all transpositions in single cycle are distinct ✅
+- **`orbitList_subset_support`** - orbit elements stay in support ✅
+- **`not_mem_support_not_mem_cycle`** - elements outside support aren't in any cycle ✅
+- **`keeler_full_involves_helper`** - every swap uses x or y ✅
 
 ### Pending Proofs (with `sorry`)
 
@@ -31,36 +33,37 @@ This document outlines the plan for completing the formal proofs of the Futurama
 1. **`keeler_cycle_inverts`** - single cycle correctness (CORE)
 
 #### Cycle Decomposition Properties
-2. **`orbitList_subset_support`** - orbit elements stay in support
-3. **`not_mem_support_not_mem_cycle`** - elements outside support aren't in any cycle
-4. **`decomposePerm_valid`** - cycle decomposition satisfies invariants
-5. **`decompose_roundtrip`** - decompose then recompose = identity
+2. **`decomposePerm_valid`** - ✅ STRUCTURE COMPLETE (delegates to helper lemmas)
+   - Helper: `orbitList_nodup` (sorry)
+   - Helper: `start_mem_orbitList` (sorry)
+   - Helper: `orbitList_eq_of_mem` (sorry)
+   - Helper: `decomposePerm_foldl_invariant` (2 internal sorry's)
+3. **`decompose_roundtrip`** - decompose then recompose = identity
 
 #### Full Algorithm Properties
-6. **`keeler_full_involves_helper`** - every swap uses x or y
-7. **`keeler_full_distinct`** - all transpositions distinct across cycles
-8. **`keeler_full_restores`** - full algorithm restores to identity
+4. **`keeler_full_distinct`** - all transpositions distinct across cycles
+5. **`keeler_full_restores`** - full algorithm restores to identity
 
 #### Main Theorem
-9. **`keeler_theorem`** - main existence theorem
+6. **`keeler_theorem`** - main existence theorem
 
 #### Optional (Advanced)
-11. `keeler_achieves_count` - achieves stated transposition count
-12. `optimal_lower_bound` - n+r+2 is minimum (Evans et al.)
-13. `optimal_achievable` - optimal bound is achievable
+7. `keeler_achieves_count` - achieves stated transposition count
+8. `optimal_lower_bound` - n+r+2 is minimum (Evans et al.)
+9. `optimal_achievable` - optimal bound is achievable
 
 ## Attack Order
 
-### Phase 1: Quick Wins (lift from single-cycle)
-1. **`keeler_full_involves_helper`** - Lift from keeler_cycle_involves_helper (easy)
+### Phase 1: Quick Wins ✅ DONE
+1. ~~**`keeler_full_involves_helper`**~~ ✅
+2. ~~**`orbitList_subset_support`**~~ ✅
+3. ~~**`not_mem_support_not_mem_cycle`**~~ ✅
 
 ### Phase 2: Decomposition Infrastructure
-2. **`orbitList_subset_support`** - Induction on orbitList.go
-3. **`not_mem_support_not_mem_cycle`** - Use orbit subset support
-4. **`decomposePerm_valid`** - Combine orbit properties
+4. **`decomposePerm_valid`** - Prove 4 properties: non-empty, length≥2, nodup, pairwise disjoint
 
-### Phase 3: Core Correctness
-5. **`keeler_cycle_inverts`** - Track elements through all 4 phases (HARD)
+### Phase 3: Core Correctness (HARDEST)
+5. **`keeler_cycle_inverts`** - Track elements through all 4 phases
 6. **`decompose_roundtrip`** - Use cycle product properties
 
 ### Phase 4: Full Algorithm
@@ -74,16 +77,16 @@ This document outlines the plan for completing the formal proofs of the Futurama
 
 ```
                     ┌─────────────────────────┐
-                    │ orbitList_subset_support│
+                    │orbitList_subset_support ✅│
                     └───────────┬─────────────┘
                                 │
                     ┌───────────▼─────────────┐
                     │not_mem_support_not_mem_ │
-                    │         cycle           │
+                    │       cycle ✅          │
                     └───────────┬─────────────┘
                                 │
                     ┌───────────▼─────────────┐
-                    │   decomposePerm_valid   │
+                    │   decomposePerm_valid   │ ← NEXT
                     └───────────┬─────────────┘
                                 │
                     ┌───────────▼─────────────┐
@@ -103,7 +106,7 @@ This document outlines the plan for completing the formal proofs of the Futurama
     │                           │                           │
 ┌───▼───────────────┐  ┌────────▼────────┐  ┌──────────────▼──────┐
 │keeler_full_       │  │keeler_full_     │  │keeler_full_involves │
-│   restores        │  │   distinct      │  │      _helper        │
+│   restores        │  │   distinct      │  │      _helper  ✅    │
 └───────┬───────────┘  └────────┬────────┘  └──────────┬──────────┘
         │                       │                      │
         └───────────────────────┼──────────────────────┘
