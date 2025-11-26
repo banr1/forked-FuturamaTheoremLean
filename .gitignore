@@ -1,4 +1,7 @@
 /.lake
 
-# AI agents 
-.claude/settings.local.json 
+# AI agents
+.claude/settings.local.json
+
+# Local files not for version control
+docs/chalkboard.png

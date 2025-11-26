@@ -1,6 +1,6 @@
 /-
-Copyright (c) 2024. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
+Copyright (c) 2025. All rights reserved.
+Released under BSD 3-Clause license as described in the file LICENSE.
 Authors: Formalization of the Futurama Theorem (Keeler's Theorem)
 -/
 import Mathlib.GroupTheory.Perm.Basic
@@ -277,6 +277,87 @@ def keelerCycleSwaps {α : Type*} [DecidableEq α]
 def cyclePerm {α : Type*} [DecidableEq α] (cycle : List α) (_hnodup : cycle.Nodup) : Perm α :=
   cycle.formPerm
 
+/-- Helper: c[0] is not in any phase 1 swap with index > 0.
+
+    Phase 1 swaps are s(x, c[j]) for j = 0, 1, ..., i.
+    For j > 0, c[0] ≠ x (since x ∉ cycle) and c[0] ≠ c[j] (by nodup). -/
+lemma c0_not_in_phase1_tail {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hx_notin : x ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    let c0 := cycle.get ⟨0, by omega⟩
+    ∀ j : Nat, ∀ (hj : j < i), ∀ (hj_lt : j + 1 < k),
+      c0 ∉ s(x, cycle.get ⟨j + 1, hj_lt⟩) := by
+  intro k c0 j hj hj_lt
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · -- c0 ≠ x since x ∉ cycle
+    intro heq
+    exact hx_notin (heq ▸ List.get_mem cycle ⟨0, by omega⟩)
+  · -- c0 ≠ c[j+1] since nodup and j+1 ≠ 0
+    intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
+/-- Helper: c[0] is not in any phase 2 swap.
+
+    Phase 2 swaps are s(y, c[i+1+j]) for j = 0, 1, ..., k-i-2.
+    c[0] ≠ y (since y ∉ cycle) and c[0] ≠ c[i+1+j] (by nodup, since i+1+j > 0). -/
+lemma c0_not_in_phase2 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (y : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hy_notin : y ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    let c0 := cycle.get ⟨0, by omega⟩
+    ∀ j : Nat, ∀ (hj : j < k - i - 1),
+      c0 ∉ s(y, cycle.get ⟨i + 1 + j, by omega⟩) := by
+  intro k c0 j _hj
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · -- c0 ≠ y since y ∉ cycle
+    intro heq
+    exact hy_notin (heq ▸ List.get_mem cycle ⟨0, by omega⟩)
+  · -- c0 ≠ c[i+1+j] since nodup and i+1+j > 0
+    intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
+/-- Helper: If a ∉ rest, then applySeq on (t :: rest) equals applying t then propagating. -/
+lemma applySeq_cons_not_in_rest {α : Type*} [DecidableEq α]
+    (σ : Perm α) (t : Transposition α) (rest : TranspositionSeq α)
+    (a : α) (ha_rest : ∀ s ∈ rest, a ∉ s) :
+    (applySeq σ (t :: rest)) a = (σ * transpositionToPerm t) a := by
+  rw [applySeq_cons, applySeq_apply_of_not_mem _ _ a ha_rest]
+
+/-- Helper: c[0] is not in phase 3.
+
+    Phase 3 is s(x, c[i+1]).
+    c[0] ≠ x (since x ∉ cycle) and c[0] ≠ c[i+1] (by nodup, since i+1 > 0). -/
+lemma c0_not_in_phase3 {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x : α)
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hcycle_nodup : cycle.Nodup) :
+    let k := cycle.length
+    let c0 := cycle.get ⟨0, by omega⟩
+    let ci1 := cycle.get ⟨i + 1, by omega⟩
+    c0 ∉ s(x, ci1) := by
+  intro _k c0 ci1
+  simp only [Sym2.mem_iff, not_or]
+  constructor
+  · intro heq; exact hx_notin (heq ▸ List.get_mem cycle ⟨0, by omega⟩)
+  · intro heq
+    have hinj := hcycle_nodup.get_inj_iff.mp heq
+    simp only [Fin.mk.injEq] at hinj
+    omega
+
 /-- Helper: After applying keeler swaps, x maps to y.
 
     Proof trace for x:
@@ -297,6 +378,8 @@ lemma keeler_cycle_inverts_at_x {α : Type*} [DecidableEq α]
                                 hx_notin hy_notin hxy hcycle_nodup
     let σ := cyclePerm cycle hcycle_nodup
     (applySeq σ seq) x = y := by
+  -- The proof tracks x through 4 phases:
+  -- σ(x) = x, then phase1 first swap: x → c0, then c0 stays fixed, then phase4: c0 → y
   sorry
 
 /-- Helper: After applying keeler swaps, y maps to x. -/

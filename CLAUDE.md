@@ -1,62 +1,125 @@
 # Futurama Theorem Formalization
 
-This project formalizes the **Futurama Theorem** (also known as the Keeler Theorem) in Lean 4 with Mathlib.
+This project formalizes the **Futurama Theorem** (Keeler's Theorem) in Lean 4 with Mathlib.
 
 ## The Theorem
 
-Created by Ken Keeler (PhD in applied mathematics) for the Futurama episode "The Prisoner of Benda" (Season 6).
+Created by Ken Keeler (PhD in applied mathematics) for the Futurama episode "The Prisoner of Benda" (Season 6, Episode 10).
 
 ### Problem Statement
+
 A mind-switching machine allows two people to swap minds, but with a constraint: **once two bodies have swapped minds, those same two bodies can never swap directly again**.
 
 ### What the Theorem Proves
-No matter how many mind swaps have occurred among a group of people, **all minds can be restored to their original bodies** using at most **two additional people** who have not previously participated in any swaps.
+
+No matter how many mind swaps have occurred among a group of people, **all minds can be restored to their original bodies** using at most **two additional people** (helpers) who have not previously participated in any swaps.
 
 ### Mathematical Formulation
+
 - Mind configurations are permutations on a finite set
-- Each swap is a transposition
+- Each swap is a transposition (2-element cycle)
 - The constraint means each transposition can only be used once
-- The theorem: any permutation σ can be expressed as a product of transpositions where no transposition appears twice, using at most 2 additional elements
+- **Theorem**: Any permutation σ can be expressed as a product of *distinct* transpositions, where each transposition involves exactly one of two helper elements x or y
 
 ## Project Structure
 
-- `PBenda/` - Main source directory
-- Uses Mathlib v4.26.0-rc2 on Lean 4.26.0-rc2
+```
+p-benda/
+├── PBenda.lean              # Main module file (imports)
+├── PBenda/
+│   ├── KeelerAlgorithm.lean # Core algorithm and proofs (~1500 lines)
+│   ├── FuturamaTest.lean    # Literate example with Futurama characters
+│   └── KeelerAlgorithmTest.lean  # Property-based tests (Plausible)
+├── docs/
+│   └── FuturamaProof.md     # Detailed pen-and-paper proof (reference)
+├── PROOF_PLAN.md            # Current proof status and strategy
+├── lakefile.toml            # Build configuration
+└── lean-toolchain           # Lean version
+```
+
+### Key Files
+
+- **`PBenda/KeelerAlgorithm.lean`** - The main formalization containing:
+  - `Transposition` and `TranspositionSeq` types using `Sym2` (unordered pairs)
+  - `keelerCycleSwaps` - generates the 4-phase transposition sequence for a single cycle
+  - `keelerFullSwaps` - handles arbitrary permutations via cycle decomposition
+  - `CycleDecomposition` structure with validity invariants
+  - `applySeq` - applies transposition sequences to permutations
+  - Proofs of algorithm properties (distinctness, helper involvement, length)
+
+- **`PBenda/FuturamaTest.lean`** - A literate Lean file demonstrating the algorithm on the actual character swaps from the episode
+
+- **`docs/FuturamaProof.md`** - Reference document with complete pen-and-paper proof structure
+
+## Build Configuration
+
+- **Lean**: v4.24.0
+- **Mathlib**: v4.24.0
+- Build with: `lake build`
+
+The `lakefile.toml` defines two library targets:
+- `PBenda` - Main library (default target)
+- `PBendaTest` - Test files (`FuturamaTest.lean`, `KeelerAlgorithmTest.lean`)
 
 ## Key Mathlib Concepts
 
-Relevant imports and concepts for this formalization:
+### Imports Used
 
 ```lean
 import Mathlib.GroupTheory.Perm.Basic      -- Equiv.Perm, permutation basics
-import Mathlib.GroupTheory.Perm.Cycle.Type -- Cycle decomposition
 import Mathlib.GroupTheory.Perm.Cycle.Basic
+import Mathlib.GroupTheory.Perm.Cycle.Type -- Cycle decomposition
 import Mathlib.GroupTheory.Perm.Support    -- Support of permutations
+import Mathlib.Data.Sym.Sym2               -- Unordered pairs for transpositions
 ```
 
-Key types and definitions:
+### Key Types and Lemmas
+
 - `Equiv.Perm α` - permutations on type α
 - `Equiv.swap a b` - transposition swapping a and b
-- `Equiv.Perm.IsCycle` - predicate for cycle permutations
-- `Equiv.Perm.support` - the set of elements moved by a permutation
-- `Equiv.Perm.cycleType` - multiset of cycle lengths
+- `List.formPerm` - cycle permutation from a list
+- `Equiv.Perm.support` - the Finset of elements moved by a permutation
+- `Sym2 α` - unordered pairs (used for transpositions: `s(a, b)`)
 
-## Proof Strategy
+**Important Mathlib conventions**:
+- Permutation multiplication: `(σ * τ)(a) = σ(τ(a))` - τ applies first, then σ
+- This means `applySeq σ [t1, t2, ..., tn]` applies transpositions right-to-left when evaluating on an element
 
-1. **Model the problem**: Define what it means to restore a permutation using "fresh" transpositions
-2. **Handle k-cycles**: Show any k-cycle can be undone with 2 helpers using k+1 transpositions
-3. **Compose cycles**: Use cycle decomposition to handle arbitrary permutations
-4. **Reuse helpers**: Show the same two helpers work across all cycles
+## Proof Architecture
+
+### The Algorithm (4 Phases)
+
+For a k-cycle `[c₀, c₁, ..., cₖ₋₁]` with split point `i` (where `0 ≤ i < k-1`):
+
+1. **Phase 1**: `s(x, c₀), s(x, c₁), ..., s(x, cᵢ)` — (i+1) swaps with x
+2. **Phase 2**: `s(y, cᵢ₊₁), s(y, cᵢ₊₂), ..., s(y, cₖ₋₁)` — (k-1-i) swaps with y
+3. **Phase 3**: `s(x, cᵢ₊₁)` — 1 swap
+4. **Phase 4**: `s(y, c₀)` — 1 swap
+
+Total: k+2 transpositions per k-cycle.
+
+### Core Theorem Structure
+
+The main theorem `keeler_theorem` proves existence of a valid transposition sequence. The proof proceeds via:
+
+1. **Single-cycle correctness** (`keeler_cycle_inverts`): For a single k-cycle, applying the algorithm yields `swap x y`
+2. **Cycle decomposition** (`decomposePerm`): Any permutation decomposes into disjoint cycles
+3. **Composition**: Process each cycle, final result is identity (with possible x↔y swap correction)
+
+### Proof Status
+
+See `PROOF_PLAN.md` for detailed proof status, including which lemmas are complete and which have `sorry`.
 
 ## Conventions
 
-- Use `Fintype` for finite sets of bodies/minds
-- Represent the mind configuration as `Equiv.Perm α` where `α` is the set of bodies
-- A "swap" is applying `Equiv.swap a b` (a transposition)
-- Track "used" transpositions as a `Finset (α × α)` or `Set (Sym2 α)`
+- Use `DecidableEq` and `Fintype` for finite decidable types
+- Represent permutations as `Equiv.Perm α`
+- Transpositions are `Sym2 α` (unordered pairs): `s(a, b)` notation
+- A "swap" means applying `Equiv.swap a b`
+- Cycle permutation via `List.formPerm`
 
 ## References
 
-- [Futurama Theorem - Infosphere](https://theinfosphere.org/Futurama_theorem)
-- [Original proof by Ken Keeler](https://theinfosphere.org/Futurama_theorem#Proof)
-- Mathlib docs: https://leanprover-community.github.io/mathlib4_docs/
+- [Futurama Theorem - Infosphere](https://theinfosphere.org/Futurama_theorem) — includes the original chalkboard proof image from the episode
+- [Evans, Huang, Nguyen - "Keeler's Theorem and Products of Distinct Transpositions"](https://mathweb.ucsd.edu/~revans/keeler2014.pdf), American Mathematical Monthly 121 (2014)
+- [Mathlib docs](https://leanprover-community.github.io/mathlib4_docs/)

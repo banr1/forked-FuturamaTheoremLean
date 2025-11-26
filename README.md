@@ -1,13 +1,18 @@
 # p-benda
 
-## GitHub configuration
+Formalization of the **Futurama Theorem** (Keeler's Theorem) in Lean 4 with Mathlib.
 
-To set up your new GitHub repository, follow these steps:
+## Build
 
-* Under your repository name, click **Settings**.
-* In the **Actions** section of the sidebar, click "General".
-* Check the box **Allow GitHub Actions to create and approve pull requests**.
-* Click the **Pages** section of the settings sidebar.
-* In the **Source** dropdown menu, select "GitHub Actions".
+```bash
+lake build
+```
 
-After following the steps above, you can remove this section from the README file.
+## Structure
+
+- `PBenda/KeelerAlgorithm.lean` — Core algorithm and proofs
+- `PBenda/FuturamaTest.lean` — Literate example
+- `docs/FuturamaProof.md` — Reference proof
+- `PROOF_PLAN.md` — Proof status
+
+See `CLAUDE.md` for detailed documentation.

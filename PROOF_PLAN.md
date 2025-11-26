@@ -199,6 +199,48 @@ Need to prove 4 properties of `decomposePerm σ`:
 
 The key helper is `orbitList_subset_support` to connect orbits to support.
 
+## Detailed Proof: keeler_cycle_inverts
+
+### Key Insight: Right-to-Left Application
+
+In Mathlib, `(σ * τ)(a) = σ(τ(a))`, meaning τ acts on a first, then σ.
+
+For `applySeq σ [t1, t2, ..., tn] = σ * t1 * t2 * ... * tn`, when applied to element `a`:
+- Apply tn first, then tn-1, ..., then t1, then σ
+- This is right-to-left through the sequence
+
+### Trace for x (using right-to-left order)
+
+For sequence = phase1 ++ phase2 ++ phase3 ++ phase4:
+1. **phase4** s(y, c0): x → x (x ∉ {y, c0})
+2. **phase3** s(x, c[i+1]): x → c[i+1]
+3. **phase2 (reversed)**: s(y, c[k-1]), ..., s(y, c[i+1])
+   - All but last fix c[i+1] (c[i+1] ≠ c[j] for j > i+1 by nodup)
+   - s(y, c[i+1]): c[i+1] → y
+4. **phase1 (reversed)**: s(x, c[i]), ..., s(x, c[0])
+   - All fix y (y ∉ {x, c[j]} for any j)
+5. **σ**: y → y (y not in cycle)
+
+Result: y ✓
+
+### Trace for y
+
+1. **phase4** s(y, c0): y → c0
+2. **phase3** s(x, c[i+1]): c0 → c0 (c0 ≠ x, c0 ≠ c[i+1] by nodup)
+3. **phase2 (reversed)**: All fix c0 (c0 ≠ y, c0 ≠ c[j] for j > 0)
+4. **phase1 (reversed)**: s(x, c[0]) maps c0 → x; rest fix x
+5. **σ**: x → x
+
+Result: x ✓
+
+### Trace for cycle element c[j]
+
+More complex - depends on j relative to split point i. Need case analysis.
+
+### Core Lemma Structure
+
+The main theorem uses `Equiv.ext`, breaking into 4 cases proven by helper lemmas.
+
 ## References
 
 - [Futurama Theorem - Infosphere](https://theinfosphere.org/Futurama_theorem)
