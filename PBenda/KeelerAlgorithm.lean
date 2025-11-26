@@ -139,6 +139,31 @@ abbrev TranspositionSeq (α : Type*) := List (Transposition α)
 def applySeq {α : Type*} [DecidableEq α] (σ : Perm α) (seq : TranspositionSeq α) : Perm α :=
   seq.foldl (fun acc t => acc * transpositionToPerm t) σ
 
+/-! ### Auxiliary Lemmas for applySeq -/
+
+@[simp]
+lemma applySeq_nil {α : Type*} [DecidableEq α] (σ : Perm α) :
+    applySeq σ [] = σ := rfl
+
+lemma applySeq_cons {α : Type*} [DecidableEq α] (σ : Perm α) (t : Transposition α)
+    (seq : TranspositionSeq α) :
+    applySeq σ (t :: seq) = applySeq (σ * transpositionToPerm t) seq := rfl
+
+lemma applySeq_append {α : Type*} [DecidableEq α] (σ : Perm α)
+    (s₁ s₂ : TranspositionSeq α) :
+    applySeq σ (s₁ ++ s₂) = applySeq (applySeq σ s₁) s₂ := by
+  induction s₁ generalizing σ with
+  | nil => simp [applySeq]
+  | cons t s₁ ih => simp only [List.cons_append, applySeq_cons, ih]
+
+lemma applySeq_singleton {α : Type*} [DecidableEq α] (σ : Perm α) (t : Transposition α) :
+    applySeq σ [t] = σ * transpositionToPerm t := rfl
+
+/-! ### Auxiliary Lemmas for transpositionToPerm -/
+
+lemma transpositionToPerm_mk {α : Type*} [DecidableEq α] (a b : α) :
+    transpositionToPerm s(a, b) = swap a b := rfl
+
 /-! ## Part 2: The Core Constraint - Distinctness -/
 
 /-- A sequence of transpositions is valid if all transpositions are distinct
@@ -244,7 +269,14 @@ theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
     applySeq σ seq = swap x y := by
   sorry
 
-/-- Theorem: keelerCycleSwaps produces all distinct transpositions. -/
+/-- Theorem: keelerCycleSwaps produces all distinct transpositions.
+
+    Proof sketch:
+    - Phase 1 uses x with cycle[0..i] - distinct by cycle.Nodup
+    - Phase 2 uses y with cycle[i+1..k-1] - distinct by cycle.Nodup
+    - Phase 3 is s(x, cycle[i+1]) - differs from Phase 1 (index i+1 > i)
+    - Phase 4 is s(y, cycle[0]) - differs from Phase 2 (index 0 < i+1)
+    - Cross-phase: x ≠ y distinguishes x-pairs from y-pairs -/
 theorem keeler_cycle_distinct {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -272,7 +304,22 @@ theorem keeler_cycle_involves_helper {α : Type*} [DecidableEq α]
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     allInvolveHelper seq x y := by
-  sorry
+  -- Unfold definitions and prove every transposition involves x or y
+  simp only [allInvolveHelper, keelerCycleSwaps]
+  intro t ht
+  -- t is in phase1 ++ phase2 ++ phase3 ++ phase4
+  simp only [List.mem_append, List.mem_map, List.mem_attach, List.mem_singleton,
+             Subtype.exists, true_and] at ht
+  -- Structure is: (((phase1 ∨ phase2) ∨ phase3) ∨ phase4)
+  rcases ht with ((⟨j, _, rfl⟩ | ⟨j, _, rfl⟩) | heq) | heq
+  -- Phase 1: s(x, cycle[j]) → x is involved
+  · left; exact Sym2.mem_mk_left x _
+  -- Phase 2: s(y, cycle[j]) → y is involved
+  · right; exact Sym2.mem_mk_left y _
+  -- Phase 3: s(x, cycle[i+1]) → x is involved
+  · subst heq; left; exact Sym2.mem_mk_left x _
+  -- Phase 4: s(y, cycle[0]) → y is involved
+  · subst heq; right; exact Sym2.mem_mk_left y _
 
 /-- Theorem: keelerCycleSwaps uses exactly k + 2 transpositions. -/
 theorem keeler_cycle_length {α : Type*} [DecidableEq α]
@@ -287,7 +334,17 @@ theorem keeler_cycle_length {α : Type*} [DecidableEq α]
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     seq.length = cycle.length + 2 := by
-  sorry
+  -- Unfold the definition
+  simp only [keelerCycleSwaps]
+  -- The sequence is phase1 ++ phase2 ++ phase3 ++ phase4
+  -- phase1 has length (i + 1)
+  -- phase2 has length (k - i - 1) where k = cycle.length
+  -- phase3 has length 1
+  -- phase4 has length 1
+  -- Total = (i + 1) + (k - i - 1) + 1 + 1 = k + 2
+  simp only [List.length_append, List.length_map, List.length_attach, List.length_range,
+             List.length_singleton]
+  omega
 
 /-- Theorem: keelerCycleSwaps does NOT include the transposition {x, y}. -/
 theorem keeler_cycle_no_xy_swap {α : Type*} [DecidableEq α]
@@ -302,7 +359,50 @@ theorem keeler_cycle_no_xy_swap {α : Type*} [DecidableEq α]
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     s(x, y) ∉ seq := by
-  sorry
+  simp only [keelerCycleSwaps]
+  simp only [List.mem_append, List.mem_map, List.mem_attach, List.mem_singleton,
+             Subtype.exists, true_and, not_or]
+  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
+  -- Phase 1: s(x, cycle[j]) ≠ s(x, y) since cycle[j] ≠ y (y ∉ cycle)
+  · rintro ⟨j, hj_range, heq⟩
+    simp only [List.mem_range] at hj_range
+    have hj_lt : j < cycle.length := by omega
+    have hcj_in : cycle.get ⟨j, hj_lt⟩ ∈ cycle := List.get_mem cycle ⟨j, hj_lt⟩
+    have : y ∈ cycle := by
+      rw [Sym2.eq_iff] at heq
+      rcases heq with ⟨_, hcy⟩ | ⟨hxy', _⟩
+      · exact hcy ▸ hcj_in
+      · exact (hxy hxy').elim
+    exact hy_notin this
+  -- Phase 2: s(y, cycle[j]) ≠ s(x, y) since cycle[j] ≠ x (x ∉ cycle)
+  · rintro ⟨j, hj_range, heq⟩
+    simp only [List.mem_range] at hj_range
+    have hj_lt : i + 1 + j < cycle.length := by omega
+    have hcj_in : cycle.get ⟨i + 1 + j, hj_lt⟩ ∈ cycle := List.get_mem cycle ⟨i + 1 + j, hj_lt⟩
+    have : x ∈ cycle := by
+      rw [Sym2.eq_iff] at heq
+      rcases heq with ⟨hyx, _⟩ | ⟨_, hcx⟩
+      · exact absurd hyx.symm hxy
+      · exact hcx ▸ hcj_in
+    exact hx_notin this
+  -- Phase 3: s(x, cycle[i+1]) ≠ s(x, y) since cycle[i+1] ≠ y
+  · intro heq
+    have hi1_lt : i + 1 < cycle.length := by omega
+    have hci1_in : cycle.get ⟨i + 1, hi1_lt⟩ ∈ cycle := List.get_mem cycle ⟨i + 1, hi1_lt⟩
+    -- heq : s(x, y) = s(x, cycle[i+1]) gives either y = cycle[i+1] or x = cycle[i+1]
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨_, hcy⟩ | ⟨hxc, _⟩
+    · exact hy_notin (hcy ▸ hci1_in)  -- y = cycle[i+1] ∈ cycle
+    · exact hx_notin (hxc ▸ hci1_in)  -- x = cycle[i+1] ∈ cycle
+  -- Phase 4: s(y, cycle[0]) ≠ s(x, y) since cycle[0] ≠ x
+  · intro heq
+    have h0_lt : 0 < cycle.length := by omega
+    have hc0_in : cycle.get ⟨0, h0_lt⟩ ∈ cycle := List.get_mem cycle ⟨0, h0_lt⟩
+    -- heq : s(x, y) = s(y, cycle[0]) gives either x = y (impossible) or x = cycle[0]
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨hxy', _⟩ | ⟨hxc, _⟩
+    · exact (hxy hxy').elim  -- x = y contradicts hxy
+    · exact hx_notin (hxc ▸ hc0_in)  -- x = cycle[0] ∈ cycle
 
 /-! ## Part 5: The Full Algorithm for Arbitrary Permutations -/
 
@@ -407,6 +507,26 @@ theorem decompose_roundtrip {α : Type*} [DecidableEq α] [Fintype α] (σ : Per
     cycleDecompToPerm (toCycleDecomposition σ) = σ := by
   sorry
 
+/-- Elements in an orbit under σ are in the support of σ.
+
+    If we start from an element in the support and follow the orbit,
+    all elements we visit are also in the support. -/
+lemma orbitList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (start : α) (hstart : start ∈ σ.support) (fuel : ℕ)
+    (b : α) (hb : b ∈ orbitList σ start fuel) : b ∈ σ.support := by
+  sorry
+
+/-- Elements not in support are not in any cycle of the decomposition.
+
+    This is crucial for proving keeler_theorem: if x ∉ σ.support, then x is not
+    in any cycle of decomposePerm σ, so x can serve as a fresh helper. -/
+lemma not_mem_support_not_mem_cycle {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (a : α) (ha : a ∉ σ.support)
+    (c : List α) (hc : c ∈ decomposePerm σ) : a ∉ c := by
+  -- The proof relies on the fact that all cycles come from orbits of support elements
+  -- If a is not in the support, it cannot be in any orbit of a support element
+  sorry
+
 /-- Given a cycle decomposition and helpers x, y, produce the full restoration sequence.
 
     For each cycle, we choose a split point. The algorithm:
@@ -447,6 +567,22 @@ def keelerFullSwaps {α : Type*} [DecidableEq α]
     cycleSwaps ++ [s(x, y)]
   else
     cycleSwaps
+
+/-- Keeler algorithm using split point 0 for all cycles (simplest valid choice).
+
+    This is a convenience wrapper that uses split point 0 for every cycle,
+    which is always valid since every cycle has length ≥ 2 (so 0 < length - 1). -/
+def keelerFullSwaps₀ {α : Type*} [DecidableEq α]
+    (cd : CycleDecomposition α) (x y : α)
+    (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
+    (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
+    (hxy : x ≠ y) : TranspositionSeq α :=
+  keelerFullSwaps cd (List.replicate cd.cycles.length 0) x y
+    (by simp [List.length_replicate])
+    (fun i hi => by
+      simp only [List.get_eq_getElem, List.getElem_replicate]
+      exact Nat.sub_pos_of_lt (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩)))
+    hx_notin hy_notin hxy
 
 /-! ## Part 6: Properties of the Full Algorithm -/
 
