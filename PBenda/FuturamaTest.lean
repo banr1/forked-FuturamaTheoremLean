@@ -30,18 +30,20 @@ namespace FuturamaExample
 open KeelerAlgorithm
 open Equiv
 
-/-- The Planet Express crew members involved in the mind-swapping chaos. -/
-inductive CrewMember
-  | Fry        -- Philip J. Fry: the lovable delivery boy from the year 2000
-  | Leela      -- Turanga Leela: the one-eyed starship captain
-  | Bender     -- Bending Unit 22: the alcoholic robot
-  | Amy        -- Amy Wong: the rich intern
-  | Professor  -- Professor Hubert Farnsworth: the mad scientist
-  | Zoidberg   -- Dr. John Zoidberg: the incompetent lobster doctor
-  | Hermes     -- Hermes Conrad: the Jamaican bureaucrat
+/-- All characters involved in the mind-swapping adventure. -/
+inductive Character
+  | Fry          -- Philip J. Fry: the lovable delivery boy from the year 2000
+  | Leela        -- Turanga Leela: the one-eyed starship captain
+  | Bender       -- Bending Unit 22: the alcoholic robot
+  | Amy          -- Amy Wong: the rich intern
+  | Professor    -- Professor Hubert Farnsworth: the mad scientist
+  | Zoidberg     -- Dr. John Zoidberg: the incompetent lobster doctor
+  | Hermes       -- Hermes Conrad: the Jamaican bureaucrat
+  | SweetClyde   -- Sweet Clyde Dixon: Harlem Globetrotter and mathematician
+  | BubblegumTate -- Bubblegum Tate: Harlem Globetrotter and mathematician
   deriving DecidableEq, Repr
 
-open CrewMember
+open Character
 
 /-!
 ## The Chaos Unfolds
@@ -57,25 +59,25 @@ is now in Bender's body), and Fry swaps with Zoidberg...
 By the time the dust settles, here's the situation:
 
 ```
-  Body         Contains Mind
+  Person       Mind is in Body
   ─────────────────────────────
-  Fry          Zoidberg
-  Leela        Professor
-  Bender       Fry
-  Amy          Leela
-  Professor    Amy
-  Zoidberg     Hermes
-  Hermes       Bender
+  Fry          Bender
+  Leela        Amy
+  Bender       Hermes
+  Amy          Professor
+  Professor    Leela
+  Zoidberg     Fry
+  Hermes       Zoidberg
 ```
 
-In permutation notation, if σ(body) = mind currently in that body:
-- σ(Fry) = Zoidberg
-- σ(Leela) = Professor
-- σ(Bender) = Fry
-- σ(Amy) = Leela
-- σ(Professor) = Amy
-- σ(Zoidberg) = Hermes
-- σ(Hermes) = Bender
+In permutation notation, if σ(person) = body containing that person's mind:
+- σ(Fry) = Bender      (Fry's mind is in Bender's body)
+- σ(Leela) = Amy       (Leela's mind is in Amy's body)
+- σ(Bender) = Hermes   (Bender's mind is in Hermes's body)
+- σ(Amy) = Professor   (Amy's mind is in the Professor's body)
+- σ(Professor) = Leela (Professor's mind is in Leela's body)
+- σ(Zoidberg) = Fry    (Zoidberg's mind is in Fry's body)
+- σ(Hermes) = Zoidberg (Hermes's mind is in Zoidberg's body)
 
 This permutation has the cycle structure:
 - (Fry → Bender → Hermes → Zoidberg → Fry) — a 4-cycle
@@ -89,7 +91,7 @@ This permutation has the cycle structure:
     Fry's body.
 
     As a cycle permutation: Fry → Bender → Hermes → Zoidberg → Fry -/
-def cycle1 : List CrewMember := [Fry, Bender, Hermes, Zoidberg]
+def cycle1 : List Character := [Fry, Bender, Hermes, Zoidberg]
 
 /-- The 3-cycle involving Leela, Amy, and the Professor.
 
@@ -97,10 +99,48 @@ def cycle1 : List CrewMember := [Fry, Bender, Hermes, Zoidberg]
     the Professor's mind is in Leela's body.
 
     As a cycle permutation: Leela → Amy → Professor → Leela -/
-def cycle2 : List CrewMember := [Leela, Amy, Professor]
+def cycle2 : List Character := [Leela, Amy, Professor]
 
 /-- The chaotic mind configuration after all the swaps. -/
-def chaos : Perm CrewMember := cycle1.formPerm * cycle2.formPerm
+def chaos : Perm Character := cycle1.formPerm * cycle2.formPerm
+
+/-!
+### Verifying the Permutation
+
+Let's verify that `chaos` does what we claimed. For a cycle `[a, b, c, d]`,
+`formPerm` creates the permutation `a → b → c → d → a`.
+
+So `cycle1.formPerm` maps: Fry → Bender → Hermes → Zoidberg → Fry
+And `cycle2.formPerm` maps: Leela → Amy → Professor → Leela
+-/
+
+-- Verify cycle1: Fry → Bender → Hermes → Zoidberg → Fry
+example : cycle1.formPerm Fry = Bender := by native_decide
+example : cycle1.formPerm Bender = Hermes := by native_decide
+example : cycle1.formPerm Hermes = Zoidberg := by native_decide
+example : cycle1.formPerm Zoidberg = Fry := by native_decide
+
+-- Verify cycle2: Leela → Amy → Professor → Leela
+example : cycle2.formPerm Leela = Amy := by native_decide
+example : cycle2.formPerm Amy = Professor := by native_decide
+example : cycle2.formPerm Professor = Leela := by native_decide
+
+-- The chaos permutation combines both cycles
+-- Since cycles are disjoint, chaos(x) = cycle1(cycle2(x))
+-- For crew in cycle1: chaos(x) = cycle1(x) (since cycle2 fixes them)
+-- For crew in cycle2: chaos(x) = cycle2(x) (since cycle1 fixes them)
+
+example : chaos Fry = Bender := by native_decide
+example : chaos Bender = Hermes := by native_decide
+example : chaos Hermes = Zoidberg := by native_decide
+example : chaos Zoidberg = Fry := by native_decide
+example : chaos Leela = Amy := by native_decide
+example : chaos Amy = Professor := by native_decide
+example : chaos Professor = Leela := by native_decide
+
+-- Sweet Clyde and Bubblegum Tate are fixed points (they haven't swapped yet!)
+example : chaos SweetClyde = SweetClyde := by native_decide
+example : chaos BubblegumTate = BubblegumTate := by native_decide
 
 /-!
 ## The Problem
@@ -122,14 +162,6 @@ They explain that by using two fresh people who haven't swapped before, ANY
 permutation can be undone!
 -/
 
-/-- Sweet Clyde Dixon: Harlem Globetrotter and mathematician.
-    One of our two helpers. -/
-def SweetClyde : Fin 9 := ⟨7, by omega⟩
-
-/-- Bubblegum Tate: Harlem Globetrotter and mathematician.
-    Our second helper. -/
-def BubblegumTate : Fin 9 := ⟨8, by omega⟩
-
 /-!
 ## The Solution: Keeler's Algorithm
 
@@ -145,27 +177,31 @@ Let's watch the algorithm in action!
 
 section Algorithm
 
-/-- We work with Fin 9 to have a finite type:
-    0-6 = crew members, 7 = Sweet Clyde, 8 = Bubblegum Tate -/
-def crewToFin : CrewMember → Fin 9
-  | Fry       => ⟨0, by omega⟩
-  | Leela     => ⟨1, by omega⟩
-  | Bender    => ⟨2, by omega⟩
-  | Amy       => ⟨3, by omega⟩
-  | Professor => ⟨4, by omega⟩
-  | Zoidberg  => ⟨5, by omega⟩
-  | Hermes    => ⟨6, by omega⟩
+/-- Map each character to a unique Fin 9 index -/
+def charToFin : Character → Fin 9
+  | Fry          => ⟨0, by omega⟩
+  | Leela        => ⟨1, by omega⟩
+  | Bender       => ⟨2, by omega⟩
+  | Amy          => ⟨3, by omega⟩
+  | Professor    => ⟨4, by omega⟩
+  | Zoidberg     => ⟨5, by omega⟩
+  | Hermes       => ⟨6, by omega⟩
+  | SweetClyde   => ⟨7, by omega⟩
+  | BubblegumTate => ⟨8, by omega⟩
 
-/-- The cycles as lists of Fin 9 -/
-def cycle1Fin : List (Fin 9) := [⟨0, by omega⟩, ⟨2, by omega⟩, ⟨6, by omega⟩, ⟨5, by omega⟩]
-def cycle2Fin : List (Fin 9) := [⟨1, by omega⟩, ⟨3, by omega⟩, ⟨4, by omega⟩]
+/-- The cycles as lists of Fin 9, using charToFin for clarity -/
+def cycle1Fin : List (Fin 9) :=
+  [charToFin Fry, charToFin Bender, charToFin Hermes, charToFin Zoidberg]
+
+def cycle2Fin : List (Fin 9) :=
+  [charToFin Leela, charToFin Amy, charToFin Professor]
 
 /-- The chaotic permutation on Fin 9 -/
 def chaosFin : Perm (Fin 9) := cycle1Fin.formPerm * cycle2Fin.formPerm
 
 /-- Our helpers: x = Sweet Clyde (7), y = Bubblegum Tate (8) -/
-def x : Fin 9 := ⟨7, by omega⟩
-def y : Fin 9 := ⟨8, by omega⟩
+def x : Fin 9 := charToFin SweetClyde
+def y : Fin 9 := charToFin BubblegumTate
 
 -- Establish that the helpers are not in the cycles
 theorem x_not_in_cycle1 : x ∉ cycle1Fin := by decide
@@ -225,31 +261,31 @@ Let's verify that after all the swaps, everyone is in their original body.
 -/
 
 /-- Fry is back in Fry's body -/
-example : finalResult ⟨0, by omega⟩ = ⟨0, by omega⟩ := by native_decide
+example : finalResult (charToFin Fry) = charToFin Fry := by native_decide
 
 /-- Leela is back in Leela's body -/
-example : finalResult ⟨1, by omega⟩ = ⟨1, by omega⟩ := by native_decide
+example : finalResult (charToFin Leela) = charToFin Leela := by native_decide
 
 /-- Bender is back in Bender's body -/
-example : finalResult ⟨2, by omega⟩ = ⟨2, by omega⟩ := by native_decide
+example : finalResult (charToFin Bender) = charToFin Bender := by native_decide
 
 /-- Amy is back in Amy's body -/
-example : finalResult ⟨3, by omega⟩ = ⟨3, by omega⟩ := by native_decide
+example : finalResult (charToFin Amy) = charToFin Amy := by native_decide
 
 /-- Professor is back in the Professor's body -/
-example : finalResult ⟨4, by omega⟩ = ⟨4, by omega⟩ := by native_decide
+example : finalResult (charToFin Professor) = charToFin Professor := by native_decide
 
 /-- Zoidberg is back in Zoidberg's body -/
-example : finalResult ⟨5, by omega⟩ = ⟨5, by omega⟩ := by native_decide
+example : finalResult (charToFin Zoidberg) = charToFin Zoidberg := by native_decide
 
 /-- Hermes is back in Hermes's body -/
-example : finalResult ⟨6, by omega⟩ = ⟨6, by omega⟩ := by native_decide
+example : finalResult (charToFin Hermes) = charToFin Hermes := by native_decide
 
 /-- Sweet Clyde is in his own body -/
-example : finalResult ⟨7, by omega⟩ = ⟨7, by omega⟩ := by native_decide
+example : finalResult (charToFin SweetClyde) = charToFin SweetClyde := by native_decide
 
 /-- Bubblegum Tate is in his own body -/
-example : finalResult ⟨8, by omega⟩ = ⟨8, by omega⟩ := by native_decide
+example : finalResult (charToFin BubblegumTate) = charToFin BubblegumTate := by native_decide
 
 /-- **THE GRAND THEOREM**: Everyone is back in their original body! -/
 theorem everyone_restored : finalResult = 1 := by native_decide

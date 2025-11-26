@@ -337,6 +337,76 @@ def cycleDecompToPerm {α : Type*} [DecidableEq α] [Fintype α]
     | [] => acc -- shouldn't happen by all_nonempty
     | _ => acc * c.formPerm) 1
 
+/-! ### Constructing Cycle Decompositions from Permutations -/
+
+/-- Compute the orbit of an element under a permutation as a list.
+
+    Starting from `start`, repeatedly apply σ until we return to `start`.
+    Returns `[start, σ(start), σ²(start), ...]` stopping before the cycle repeats.
+
+    The `fuel` parameter bounds the iteration (use type cardinality for Fintype). -/
+def orbitList {α : Type*} [DecidableEq α] (σ : Perm α) (start : α) (fuel : ℕ) : List α :=
+  go fuel start []
+where
+  go : ℕ → α → List α → List α
+  | 0, _, acc => acc.reverse
+  | fuel + 1, current, acc =>
+    let next := σ current
+    if next = start then (current :: acc).reverse
+    else go fuel next (current :: acc)
+
+/-- Decompose a permutation into disjoint cycles.
+
+    Given a permutation σ on a finite type, returns a list of cycles where:
+    - Each cycle is a list `[c₀, c₁, ..., cₖ₋₁]` representing c₀ → c₁ → ... → cₖ₋₁ → c₀
+    - Only non-trivial cycles (length ≥ 2) are included
+    - Fixed points are excluded
+
+    The cycles are extracted by:
+    1. Finding all elements moved by σ (the support)
+    2. For each unprocessed element in support, trace its orbit
+    3. Mark all orbit elements as processed to avoid duplicates -/
+noncomputable def decomposePerm {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) : List (List α) :=
+  let support := σ.support.toList
+  let n := Fintype.card α
+  -- Process support elements, collecting cycles and tracking seen elements
+  let (cycles, _) := support.foldl (fun (acc : List (List α) × Finset α) elem =>
+    let (cycles, seen) := acc
+    if elem ∈ seen then (cycles, seen)
+    else
+      let orbit := orbitList σ elem n
+      let newSeen := seen ∪ orbit.toFinset
+      if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
+      else (cycles, newSeen)
+  ) ([], ∅)
+  cycles.reverse
+
+/-- Theorem: decomposePerm produces a valid cycle decomposition.
+
+    The result satisfies all CycleDecomposition invariants. -/
+theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
+    let cycles := decomposePerm σ
+    (∀ c ∈ cycles, c ≠ []) ∧
+    (∀ c ∈ cycles, c.length ≥ 2) ∧
+    (∀ c ∈ cycles, c.Nodup) ∧
+    cycles.Pairwise List.Disjoint := by
+  sorry
+
+/-- Construct a CycleDecomposition from a permutation. -/
+noncomputable def toCycleDecomposition {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
+    CycleDecomposition α where
+  cycles := decomposePerm σ
+  all_nonempty := fun c hc => (decomposePerm_valid σ).1 c hc
+  all_length_ge_2 := fun c hc => (decomposePerm_valid σ).2.1 c hc
+  all_nodup := fun c hc => (decomposePerm_valid σ).2.2.1 c hc
+  pairwise_disjoint := (decomposePerm_valid σ).2.2.2
+
+/-- Theorem: decomposing a permutation and converting back gives the original. -/
+theorem decompose_roundtrip {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
+    cycleDecompToPerm (toCycleDecomposition σ) = σ := by
+  sorry
+
 /-- Given a cycle decomposition and helpers x, y, produce the full restoration sequence.
 
     For each cycle, we choose a split point. The algorithm:

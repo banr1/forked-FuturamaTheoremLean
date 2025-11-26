@@ -16,3 +16,8 @@ rev = "v4.24.0"
 
 [[lean_lib]]
 name = "PBenda"
+
+# Test/example files - not part of the main library
+[[lean_lib]]
+name = "PBendaTest"
+globs = ["PBenda.FuturamaTest", "PBenda.KeelerAlgorithmTest"]

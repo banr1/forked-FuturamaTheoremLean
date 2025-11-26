@@ -10,6 +10,10 @@ import Plausible
 # Property-Based Tests for the Keeler Algorithm
 
 This file uses Plausible for randomized property testing of `keelerCycleSwaps`.
+
+**Note on sorry warnings**: The `plausible` tactic closes goals with `sorry` internally
+when it cannot find a counterexample. This is expected behavior for property-based testing.
+The "declaration uses 'sorry'" warnings indicate successful tests, not proof gaps.
 -/
 
 namespace KeelerAlgorithm.Test
