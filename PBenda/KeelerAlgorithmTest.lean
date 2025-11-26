@@ -23,7 +23,8 @@ open Plausible
 /-- Run the algorithm for cycle [0..k-1] with given split point. -/
 def runForParams (k : Nat) (splitIdx : Nat) (hk : k ≥ 2) (hsplit : splitIdx < k - 1) :
     TranspositionSeq Nat :=
-  have h1 : (List.range k) ≠ [] := List.range_ne_nil.mpr (Nat.ne_zero_of_lt (Nat.lt_of_lt_of_le Nat.one_lt_two hk))
+  have h1 : (List.range k) ≠ [] :=
+    List.range_ne_nil.mpr (Nat.ne_zero_of_lt (Nat.lt_of_lt_of_le Nat.one_lt_two hk))
   have h2 : (List.range k).length ≥ 2 := by simp only [List.length_range]; exact hk
   have h3 : splitIdx < (List.range k).length - 1 := by simp only [List.length_range]; exact hsplit
   have h4 : k ∉ (List.range k) := List.not_mem_range_self
@@ -247,7 +248,8 @@ def maxElemInCycles (cycles : List (List Nat)) : Nat :=
 
 /-- Apply the Keeler fix to multiple cycles, returning the final permutation.
     Uses fold to avoid mutable state. -/
-def applyMultiCycleFix (σ : Perm Nat) (cycles : List (List Nat)) (x y : Nat) (hxy : x ≠ y) : Perm Nat :=
+def applyMultiCycleFix (σ : Perm Nat) (cycles : List (List Nat)) (x y : Nat)
+    (hxy : x ≠ y) : Perm Nat :=
   cycles.foldl (fun current cycle =>
     if h_len : cycle.length ≥ 2 then
       if h_nonempty : cycle ≠ [] then
@@ -299,28 +301,28 @@ def testTwoCyclesParam (size1Raw size2Raw : Nat) : Bool :=
   let c2 := (List.range size2).map (· + size1)
   let x := size1 + size2 + 10
   let y := size1 + size2 + 11
-  -- Establish facts about c1 (using show to unfold let bindings)
+  -- Establish facts about c1 (using change to unfold let bindings)
   have h1_ne : c1 ≠ [] := List.range_ne_nil.mpr (by omega : size1 ≠ 0)
-  have h1_len : c1.length ≥ 2 := by show (List.range size1).length ≥ 2; simp; omega
+  have h1_len : c1.length ≥ 2 := by change (List.range size1).length ≥ 2; simp; omega
   have h1_nodup : c1.Nodup := List.nodup_range
-  have hx1 : x ∉ c1 := by show x ∉ List.range size1; simp [List.mem_range]; omega
-  have hy1 : y ∉ c1 := by show y ∉ List.range size1; simp [List.mem_range]; omega
+  have hx1 : x ∉ c1 := by change x ∉ List.range size1; simp [List.mem_range]; omega
+  have hy1 : y ∉ c1 := by change y ∉ List.range size1; simp [List.mem_range]; omega
   -- Establish facts about c2
   have h2_ne : c2 ≠ [] := by
-    show (List.range size2).map (· + size1) ≠ []
+    change (List.range size2).map (· + size1) ≠ []
     simp [List.map_eq_nil_iff]
     omega
   have h2_len : c2.length ≥ 2 := by
-    show ((List.range size2).map (· + size1)).length ≥ 2
+    change ((List.range size2).map (· + size1)).length ≥ 2
     simp [List.length_map, List.length_range]
     omega
   have h2_nodup : c2.Nodup := List.Nodup.map (add_right_injective size1) List.nodup_range
   have hx2 : x ∉ c2 := by
-    show x ∉ (List.range size2).map (· + size1)
+    change x ∉ (List.range size2).map (· + size1)
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   have hy2 : y ∉ c2 := by
-    show y ∉ (List.range size2).map (· + size1)
+    change y ∉ (List.range size2).map (· + size1)
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   have hxy : x ≠ y := by omega
@@ -349,41 +351,41 @@ def testThreeCyclesParam (size1Raw size2Raw size3Raw : Nat) : Bool :=
   let y := size1 + size2 + size3 + 11
   -- Establish facts about c1
   have h1_ne : c1 ≠ [] := List.range_ne_nil.mpr (by omega : size1 ≠ 0)
-  have h1_len : c1.length ≥ 2 := by show (List.range size1).length ≥ 2; simp; omega
+  have h1_len : c1.length ≥ 2 := by change (List.range size1).length ≥ 2; simp; omega
   have h1_nodup : c1.Nodup := List.nodup_range
-  have hx1 : x ∉ c1 := by show x ∉ List.range size1; simp [List.mem_range]; omega
-  have hy1 : y ∉ c1 := by show y ∉ List.range size1; simp [List.mem_range]; omega
+  have hx1 : x ∉ c1 := by change x ∉ List.range size1; simp [List.mem_range]; omega
+  have hy1 : y ∉ c1 := by change y ∉ List.range size1; simp [List.mem_range]; omega
   -- Establish facts about c2
   have h2_ne : c2 ≠ [] := by
-    show (List.range size2).map (· + size1) ≠ []
+    change (List.range size2).map (· + size1) ≠ []
     simp [List.map_eq_nil_iff]; omega
   have h2_len : c2.length ≥ 2 := by
-    show ((List.range size2).map (· + size1)).length ≥ 2
+    change ((List.range size2).map (· + size1)).length ≥ 2
     simp [List.length_map, List.length_range]; omega
   have h2_nodup : c2.Nodup := List.Nodup.map (add_right_injective size1) List.nodup_range
   have hx2 : x ∉ c2 := by
-    show x ∉ (List.range size2).map (· + size1)
+    change x ∉ (List.range size2).map (· + size1)
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   have hy2 : y ∉ c2 := by
-    show y ∉ (List.range size2).map (· + size1)
+    change y ∉ (List.range size2).map (· + size1)
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   -- Establish facts about c3
   have h3_ne : c3 ≠ [] := by
-    show (List.range size3).map (· + (size1 + size2)) ≠ []
+    change (List.range size3).map (· + (size1 + size2)) ≠ []
     simp [List.map_eq_nil_iff]; omega
   have h3_len : c3.length ≥ 2 := by
-    show ((List.range size3).map (· + (size1 + size2))).length ≥ 2
+    change ((List.range size3).map (· + (size1 + size2))).length ≥ 2
     simp [List.length_map, List.length_range]; omega
   have h3_nodup : c3.Nodup :=
     List.Nodup.map (add_right_injective (size1 + size2)) List.nodup_range
   have hx3 : x ∉ c3 := by
-    show x ∉ (List.range size3).map (· + (size1 + size2))
+    change x ∉ (List.range size3).map (· + (size1 + size2))
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   have hy3 : y ∉ c3 := by
-    show y ∉ (List.range size3).map (· + (size1 + size2))
+    change y ∉ (List.range size3).map (· + (size1 + size2))
     simp only [List.mem_map, List.mem_range, not_exists, not_and]
     intro a _ heq; omega
   have hxy : x ≠ y := by omega
