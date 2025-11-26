@@ -119,26 +119,25 @@ abbrev TranspositionSeq (α : Type*) := List (Transposition α)
 
     Given permutation σ and sequence [t₁, t₂, ..., tₙ], computes:
     ```
-    tₙ * (tₙ₋₁ * (... * (t₁ * σ)))
+    σ * t₁ * t₂ * ... * tₙ
     ```
 
-    In Mathlib, `(f * g) x = f (g x)`, so this represents:
-    - First apply σ
-    - Then apply t₁
-    - Then apply t₂
-    - ...
-    - Finally apply tₙ
-
-    This is **left-to-right application order**: the first element of the list
-    is applied first after σ.
+    In Mathlib, `(f * g) x = f (g x)`, so `(σ * t)(x) = σ(t(x))`.
 
     ## Physical Interpretation
 
-    If σ represents "body b contains mind σ(b)", then applying swap(a,b) exchanges
-    the minds in bodies a and b. The result `applySeq σ [t₁, t₂, ...]` represents
-    the mind configuration after performing swaps t₁, t₂, ... in sequence. -/
+    If σ represents "body b contains mind σ(b)", then performing swap(a,b) means:
+    - Body a gets what body b had: new_σ(a) = σ(b)
+    - Body b gets what body a had: new_σ(b) = σ(a)
+
+    This is exactly `σ * swap(a,b)` because:
+    - `(σ * swap(a,b))(a) = σ(swap(a,b)(a)) = σ(b)` ✓
+    - `(σ * swap(a,b))(b) = σ(swap(a,b)(b)) = σ(a)` ✓
+
+    So `applySeq σ [t₁, t₂, ...]` represents the mind configuration after
+    performing swaps t₁, t₂, ... in sequence (left-to-right). -/
 def applySeq {α : Type*} [DecidableEq α] (σ : Perm α) (seq : TranspositionSeq α) : Perm α :=
-  seq.foldl (fun acc t => transpositionToPerm t * acc) σ
+  seq.foldl (fun acc t => acc * transpositionToPerm t) σ
 
 /-! ## Part 2: The Core Constraint - Distinctness -/
 
@@ -201,7 +200,23 @@ def keelerCycleSwaps {α : Type*} [DecidableEq α]
     (hx_notin : x ∉ cycle)
     (hy_notin : y ∉ cycle)
     (hxy : x ≠ y)
-    (hcycle_nodup : cycle.Nodup) : TranspositionSeq α := sorry
+    (hcycle_nodup : cycle.Nodup) : TranspositionSeq α :=
+  let k := cycle.length
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+  -- Phase 1: (x, cycle[0]), (x, cycle[1]), ..., (x, cycle[i]) — (i+1) transpositions
+  let phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+    have hj_lt : j < k := by simp only [List.mem_range] at hj; omega
+    s(x, cycle.get ⟨j, hj_lt⟩)
+  -- Phase 2: (y, cycle[i+1]), ..., (y, cycle[k-1]) — (k-1-i) transpositions
+  let phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+    have hidx : i + 1 + j < k := by simp only [List.mem_range] at hj; omega
+    s(y, cycle.get ⟨i + 1 + j, hidx⟩)
+  -- Phase 3: (x, cycle[i+1]) — 1 transposition
+  let phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)]
+  -- Phase 4: (y, cycle[0]) — 1 transposition
+  let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+  phase1 ++ phase2 ++ phase3 ++ phase4
 
 /-! ## Part 4: Properties of the Single-Cycle Algorithm -/
 
@@ -341,7 +356,27 @@ def keelerFullSwaps {α : Type*} [DecidableEq α]
       splitPoints.get ⟨i, by omega⟩ < (cd.cycles.get ⟨i, hi⟩).length - 1)
     (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
     (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
-    (hxy : x ≠ y) : TranspositionSeq α := sorry
+    (hxy : x ≠ y) : TranspositionSeq α :=
+  -- Generate swaps for each cycle using index
+  let n := cd.cycles.length
+  let cycleSwaps := (List.finRange n).flatMap fun ⟨i, hi⟩ =>
+    let cycle := cd.cycles.get ⟨i, hi⟩
+    have hcycle_mem : cycle ∈ cd.cycles := List.get_mem cd.cycles ⟨i, hi⟩
+    have hcycle_nonempty : cycle ≠ [] := cd.all_nonempty cycle hcycle_mem
+    have hcycle_len : cycle.length ≥ 2 := cd.all_length_ge_2 cycle hcycle_mem
+    have hcycle_nodup : cycle.Nodup := cd.all_nodup cycle hcycle_mem
+    have hsplit_idx : i < splitPoints.length := by omega
+    let splitPt := splitPoints.get ⟨i, hsplit_idx⟩
+    have hsplit_valid : splitPt < cycle.length - 1 := hsplits_valid i hi
+    keelerCycleSwaps cycle splitPt x y
+      hcycle_nonempty hcycle_len hsplit_valid
+      (hx_notin cycle hcycle_mem) (hy_notin cycle hcycle_mem)
+      hxy hcycle_nodup
+  -- If odd number of cycles, append (x, y) to restore helpers
+  if n % 2 = 1 then
+    cycleSwaps ++ [s(x, y)]
+  else
+    cycleSwaps
 
 /-! ## Part 6: Properties of the Full Algorithm -/
 
