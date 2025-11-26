@@ -1,0 +1,525 @@
+/-
+Copyright (c) 2024. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Formalization of the Futurama Theorem (Keeler's Theorem)
+-/
+import Mathlib.GroupTheory.Perm.Basic
+import Mathlib.GroupTheory.Perm.Cycle.Basic
+import Mathlib.GroupTheory.Perm.Cycle.Type
+import Mathlib.GroupTheory.Perm.Support
+import Mathlib.Data.List.Basic
+import Mathlib.Data.Finset.Basic
+import Mathlib.Data.Sym.Sym2
+
+/-!
+# The Keeler Algorithm (Futurama Theorem) - Formal Specification
+
+This file provides a rigorous specification of the Keeler Algorithm, which proves
+the Futurama Theorem. Created by Ken Keeler (PhD in applied mathematics) for the
+Futurama episode "The Prisoner of Benda" (Season 6, Episode 10).
+
+## References
+
+- Infosphere: https://theinfosphere.org/Futurama_theorem
+- Evans et al., "Keeler's Theorem and Products of Distinct Transpositions",
+  American Mathematical Monthly, 2014.
+
+## The Problem
+
+A mind-switching machine allows two bodies to swap minds. The constraint:
+**once two bodies have swapped, those same two bodies can NEVER swap again**.
+
+Given an arbitrary "messed up" configuration (a permutation σ), find a sequence
+of swaps to restore everyone to their original body.
+
+## The Theorem
+
+**Keeler's Theorem**: For any permutation σ on a finite set, there exists a
+sequence of *distinct* transpositions that:
+1. Restores σ to the identity permutation
+2. Each transposition involves at least one of two fresh "helper" elements x, y
+3. No transposition is repeated (all are distinct as unordered pairs)
+
+## The Algorithm
+
+### Notation Convention
+
+We use 1-indexed mathematical notation (π₁, π₂, ..., πₖ) in documentation.
+In the implementation, a cycle is represented as `List α` with 0-indexed access:
+- `cycle[0]` corresponds to π₁
+- `cycle[j]` corresponds to πⱼ₊₁
+
+### Single Cycle Formula
+
+For a k-cycle (π₁ π₂ ... πₖ) with split point i ∈ {1, 2, ..., k-1}:
+
+```
+(x,π₁)(x,π₂)...(x,πᵢ) · (y,πᵢ₊₁)(y,πᵢ₊₂)...(y,πₖ) · (x,πᵢ₊₁) · (y,π₁)
+```
+
+Decomposed into four phases:
+- **Phase 1**: i transpositions pairing x with π₁, π₂, ..., πᵢ
+- **Phase 2**: (k-i) transpositions pairing y with πᵢ₊₁, πᵢ₊₂, ..., πₖ
+- **Phase 3**: 1 transposition (x, πᵢ₊₁)
+- **Phase 4**: 1 transposition (y, π₁)
+
+**Total**: i + (k-i) + 1 + 1 = k + 2 transpositions.
+
+### Key Properties
+
+1. **Distinctness**: All k+2 transpositions are pairwise distinct because:
+   - Phase 1 uses distinct πⱼ (j ≤ i) with x
+   - Phase 2 uses distinct πⱼ (j > i) with y
+   - Phase 3's πᵢ₊₁ differs from Phase 1's elements (i+1 > i)
+   - Phase 4's π₁ differs from Phase 2's elements (1 ≤ i < i+1)
+   - Phases 1,3 use x; Phases 2,4 use y — cross-phase pairs differ in first element
+
+2. **Helper involvement**: Every transposition involves x or y.
+
+3. **No (x,y) swap**: The transposition {x,y} never appears in the sequence.
+
+4. **Result**: Leaves x and y swapped (achieves `swap x y` as a permutation).
+
+### Multiple Disjoint Cycles
+
+For a permutation σ = C₁ · C₂ · ... · Cᵣ (product of r disjoint cycles):
+1. Apply the single-cycle algorithm to each Cⱼ
+2. Each cycle application swaps the helpers (toggles their state)
+3. After r cycles: helpers are in original state iff r is even
+4. If r is odd, append one final (x, y) transposition to restore helpers
+
+**Total transpositions**: n + 2r if r even, n + 2r + 1 if r odd,
+where n = Σⱼ|Cⱼ| is the number of non-fixed elements.
+
+-/
+
+namespace KeelerAlgorithm
+
+open Equiv
+
+/-! ## Part 1: Representing Transpositions -/
+
+/-- An unordered pair representing a transposition (swap between two bodies).
+    We use Sym2 to ensure {a,b} = {b,a} for distinctness checking. -/
+abbrev Transposition (α : Type*) := Sym2 α
+
+/-- Convert an unordered pair to the corresponding permutation. -/
+def transpositionToPerm {α : Type*} [DecidableEq α] (t : Transposition α) : Perm α :=
+  Quot.liftOn t (fun p => swap p.1 p.2) (by
+    intro ⟨a, b⟩ ⟨c, d⟩ h
+    simp only [Sym2.rel_iff] at h
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [swap_comm])
+
+/-- A sequence of transpositions. -/
+abbrev TranspositionSeq (α : Type*) := List (Transposition α)
+
+/-- Apply a sequence of transpositions to a permutation.
+
+    ## Semantics
+
+    Given permutation σ and sequence [t₁, t₂, ..., tₙ], computes:
+    ```
+    tₙ * (tₙ₋₁ * (... * (t₁ * σ)))
+    ```
+
+    In Mathlib, `(f * g) x = f (g x)`, so this represents:
+    - First apply σ
+    - Then apply t₁
+    - Then apply t₂
+    - ...
+    - Finally apply tₙ
+
+    This is **left-to-right application order**: the first element of the list
+    is applied first after σ.
+
+    ## Physical Interpretation
+
+    If σ represents "body b contains mind σ(b)", then applying swap(a,b) exchanges
+    the minds in bodies a and b. The result `applySeq σ [t₁, t₂, ...]` represents
+    the mind configuration after performing swaps t₁, t₂, ... in sequence. -/
+def applySeq {α : Type*} [DecidableEq α] (σ : Perm α) (seq : TranspositionSeq α) : Perm α :=
+  seq.foldl (fun acc t => transpositionToPerm t * acc) σ
+
+/-! ## Part 2: The Core Constraint - Distinctness -/
+
+/-- A sequence of transpositions is valid if all transpositions are distinct
+    (no unordered pair appears twice). -/
+def allDistinct {α : Type*} (seq : TranspositionSeq α) : Prop :=
+  seq.Nodup
+
+/-- Every transposition in the sequence involves at least one helper. -/
+def allInvolveHelper {α : Type*} (seq : TranspositionSeq α) (x y : α) : Prop :=
+  ∀ t ∈ seq, x ∈ t ∨ y ∈ t
+
+/-! ## Part 3: The Keeler Algorithm for a Single Cycle -/
+
+/-- Produce the transposition sequence to invert a single cycle.
+
+    ## Parameters
+
+    - `cycle`: A list `[c₀, c₁, ..., cₖ₋₁]` representing the k-cycle c₀ → c₁ → ... → cₖ₋₁ → c₀
+    - `i`: Split point index (0-indexed). Must satisfy `0 ≤ i < k-1`.
+    - `x, y`: Fresh helper elements not in the cycle, with x ≠ y.
+
+    ## Correspondence to Mathematical Notation
+
+    The mathematical formula uses 1-indexed notation πⱼ where πⱼ = cycle[j-1]:
+    - π₁ = cycle[0], π₂ = cycle[1], ..., πₖ = cycle[k-1]
+
+    For split point i (0-indexed), the mathematical split point is i+1.
+
+    ## Generated Sequence
+
+    Using 0-indexed list access:
+    - **Phase 1**: `(x, cycle[0]), (x, cycle[1]), ..., (x, cycle[i])` — (i+1) transpositions
+    - **Phase 2**: `(y, cycle[i+1]), (y, cycle[i+2]), ..., (y, cycle[k-1])` — (k-1-i) transpositions
+    - **Phase 3**: `(x, cycle[i+1])` — 1 transposition
+    - **Phase 4**: `(y, cycle[0])` — 1 transposition
+
+    **Total**: (i+1) + (k-1-i) + 1 + 1 = k + 2 transpositions.
+
+    ## Constraint Rationale
+
+    The constraint `i < cycle.length - 1` (i.e., `i ≤ k-2`) ensures:
+    - Phase 1 has at least 1 element (cycle[0] always exists since k ≥ 2)
+    - Phase 2 has at least 1 element (cycle[i+1] exists since i+1 ≤ k-1)
+    - Phase 3's cycle[i+1] is valid
+    - Phase 4's cycle[0] is always valid
+
+    ## Result
+
+    After applying this sequence to the cycle permutation, all cycle elements are
+    restored to their original positions, but helpers x and y end up swapped.
+-/
+def keelerCycleSwaps {α : Type*} [DecidableEq α]
+    (cycle : List α)
+    (i : Nat)
+    (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) : TranspositionSeq α := sorry
+
+/-! ## Part 4: Properties of the Single-Cycle Algorithm -/
+
+/-- The cycle permutation: maps c₀ → c₁ → ... → cₖ₋₁ → c₀.
+
+    Note: `formPerm` produces a valid permutation even without the nodup hypothesis,
+    but we include it for semantic clarity (a "cycle" should have distinct elements). -/
+def cyclePerm {α : Type*} [DecidableEq α] (cycle : List α) (_hnodup : cycle.Nodup) : Perm α :=
+  cycle.formPerm
+
+/-- Theorem: keelerCycleSwaps produces a sequence that inverts the cycle. -/
+theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    let σ := cyclePerm cycle hcycle_nodup
+    -- After applying the sequence, the cycle is fixed (restricted to cycle elements)
+    applySeq σ seq = swap x y := by
+  sorry
+
+/-- Theorem: keelerCycleSwaps produces all distinct transpositions. -/
+theorem keeler_cycle_distinct {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    allDistinct seq := by
+  sorry
+
+/-- Theorem: keelerCycleSwaps only uses transpositions involving x or y. -/
+theorem keeler_cycle_involves_helper {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    allInvolveHelper seq x y := by
+  sorry
+
+/-- Theorem: keelerCycleSwaps uses exactly k + 2 transpositions. -/
+theorem keeler_cycle_length {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    seq.length = cycle.length + 2 := by
+  sorry
+
+/-- Theorem: keelerCycleSwaps does NOT include the transposition {x, y}. -/
+theorem keeler_cycle_no_xy_swap {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    s(x, y) ∉ seq := by
+  sorry
+
+/-! ## Part 5: The Full Algorithm for Arbitrary Permutations -/
+
+/-- A cycle decomposition of a permutation: a list of disjoint cycles.
+
+    Each cycle represents a non-trivial orbit of the permutation:
+    - `[c₀, c₁, ..., cₖ₋₁]` represents c₀ → c₁ → ... → cₖ₋₁ → c₀
+
+    Fixed points (1-cycles) are excluded since they don't require restoration.
+
+    ## Invariants
+
+    1. **Non-empty**: Each cycle has at least one element (implied by length ≥ 2)
+    2. **Non-trivial**: Each cycle has length ≥ 2 (no fixed points)
+    3. **No duplicates within**: Each cycle contains distinct elements
+    4. **Pairwise disjoint**: No element appears in multiple cycles -/
+structure CycleDecomposition (α : Type*) where
+  cycles : List (List α)
+  all_nonempty : ∀ c ∈ cycles, c ≠ []
+  all_length_ge_2 : ∀ c ∈ cycles, c.length ≥ 2
+  all_nodup : ∀ c ∈ cycles, c.Nodup
+  pairwise_disjoint : cycles.Pairwise List.Disjoint
+
+/-- The permutation represented by a cycle decomposition.
+
+    Computes the product of all cycle permutations. The order of multiplication
+    doesn't matter since the cycles are disjoint (they commute). -/
+def cycleDecompToPerm {α : Type*} [DecidableEq α] [Fintype α]
+    (cd : CycleDecomposition α) : Perm α :=
+  cd.cycles.foldl (fun acc c =>
+    match c with
+    | [] => acc -- shouldn't happen by all_nonempty
+    | _ => acc * c.formPerm) 1
+
+/-- Given a cycle decomposition and helpers x, y, produce the full restoration sequence.
+
+    For each cycle, we choose a split point. The algorithm:
+    1. Apply keelerCycleSwaps to each cycle
+    2. If odd number of cycles, append (x, y) at the end
+
+    Preconditions:
+    - x, y not in any cycle
+    - x ≠ y
+-/
+def keelerFullSwaps {α : Type*} [DecidableEq α]
+    (cd : CycleDecomposition α)
+    (splitPoints : List Nat) -- split point for each cycle
+    (x y : α)
+    (hsplits_len : splitPoints.length = cd.cycles.length)
+    (hsplits_valid : ∀ (i : Nat) (hi : i < cd.cycles.length),
+      splitPoints.get ⟨i, by omega⟩ < (cd.cycles.get ⟨i, hi⟩).length - 1)
+    (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
+    (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
+    (hxy : x ≠ y) : TranspositionSeq α := sorry
+
+/-! ## Part 6: Properties of the Full Algorithm -/
+
+/-- Theorem: keelerFullSwaps restores the permutation to identity. -/
+theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
+    (cd : CycleDecomposition α)
+    (splitPoints : List Nat)
+    (x y : α)
+    (hsplits_len : splitPoints.length = cd.cycles.length)
+    (hsplits_valid : ∀ (i : Nat) (hi : i < cd.cycles.length),
+      splitPoints.get ⟨i, by omega⟩ < (cd.cycles.get ⟨i, hi⟩).length - 1)
+    (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
+    (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
+    (hxy : x ≠ y) :
+    let seq := keelerFullSwaps cd splitPoints x y hsplits_len hsplits_valid
+                               hx_notin hy_notin hxy
+    let σ := cycleDecompToPerm cd
+    applySeq σ seq = 1 := by
+  sorry
+
+/-- Theorem: keelerFullSwaps produces all distinct transpositions. -/
+theorem keeler_full_distinct {α : Type*} [DecidableEq α]
+    (cd : CycleDecomposition α)
+    (splitPoints : List Nat)
+    (x y : α)
+    (hsplits_len : splitPoints.length = cd.cycles.length)
+    (hsplits_valid : ∀ (i : Nat) (hi : i < cd.cycles.length),
+      splitPoints.get ⟨i, by omega⟩ < (cd.cycles.get ⟨i, hi⟩).length - 1)
+    (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
+    (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
+    (hxy : x ≠ y) :
+    let seq := keelerFullSwaps cd splitPoints x y hsplits_len hsplits_valid
+                               hx_notin hy_notin hxy
+    allDistinct seq := by
+  sorry
+
+/-- Theorem: keelerFullSwaps only uses transpositions involving x or y. -/
+theorem keeler_full_involves_helper {α : Type*} [DecidableEq α]
+    (cd : CycleDecomposition α)
+    (splitPoints : List Nat)
+    (x y : α)
+    (hsplits_len : splitPoints.length = cd.cycles.length)
+    (hsplits_valid : ∀ (i : Nat) (hi : i < cd.cycles.length),
+      splitPoints.get ⟨i, by omega⟩ < (cd.cycles.get ⟨i, hi⟩).length - 1)
+    (hx_notin : ∀ c ∈ cd.cycles, x ∉ c)
+    (hy_notin : ∀ c ∈ cd.cycles, y ∉ c)
+    (hxy : x ≠ y) :
+    let seq := keelerFullSwaps cd splitPoints x y hsplits_len hsplits_valid
+                               hx_notin hy_notin hxy
+    allInvolveHelper seq x y := by
+  sorry
+
+/-! ## Part 7: The Main Theorem -/
+
+/-- **Keeler's Theorem (Futurama Theorem)**
+
+    For any permutation σ on a finite set, given two fresh elements x and y
+    not moved by σ, there exists a sequence of distinct transpositions that:
+    1. Restores σ to the identity
+    2. Each transposition involves at least one of x or y
+    3. All transpositions are distinct (no repeated pairs)
+
+    Formally: The inverse of any permutation in Sₙ can be written as a product
+    of distinct transpositions in Sₙ₊₂ \ Sₙ.
+-/
+theorem keeler_theorem {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (x y : α)
+    (hx : x ∉ σ.support) -- x is not moved by σ (fresh helper)
+    (hy : y ∉ σ.support) -- y is not moved by σ (fresh helper)
+    (hxy : x ≠ y) :
+    ∃ (seq : TranspositionSeq α),
+      -- 1. The sequence restores σ to identity
+      applySeq σ seq = 1 ∧
+      -- 2. Every transposition involves at least one helper
+      allInvolveHelper seq x y ∧
+      -- 3. All transpositions are distinct
+      allDistinct seq := by
+  sorry
+
+/-! ## Part 8: Transposition Counts -/
+
+/-- The number of transpositions used by Keeler's original algorithm.
+
+    For a permutation σ with r disjoint cycles of lengths k₁, k₂, ..., kᵣ:
+    - Each kᵢ-cycle requires kᵢ + 2 transpositions
+    - After r cycles, helpers are swapped iff r is odd
+    - If r is odd, one additional (x,y) swap is needed
+
+    **Total**: Σᵢ(kᵢ + 2) + (r mod 2) = n + 2r + (r mod 2)
+
+    where n = Σᵢ kᵢ = σ.support.card (number of non-fixed elements)
+    and r = σ.cycleType.card (number of disjoint cycles).
+
+    **Note**: This is NOT optimal for r ≥ 3. See `optimalTranspositionCount`. -/
+def keelerTranspositionCount {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) : ℕ :=
+  let n := σ.support.card -- number of moved elements
+  let r := σ.cycleType.card -- number of cycles
+  n + 2 * r + r % 2
+
+/-- The optimal number of transpositions to restore a permutation using two helpers.
+
+    Evans et al. (2014) prove that for any **nontrivial** permutation σ with n
+    non-fixed elements and r ≥ 1 disjoint cycles, the minimum number of distinct
+    transpositions (each involving at least one helper) needed to restore σ is
+    exactly **n + r + 2**.
+
+    **Edge case**: For the identity permutation (r = 0), zero transpositions suffice.
+    The Evans bound explicitly assumes "the permutation is nontrivial."
+
+    For nontrivial permutations, this improves on Keeler's bound for r ≥ 3:
+
+    | r | Keeler: n+2r+(r%2) | Evans: n+r+2 |
+    |---|-------------------|--------------|
+    | 1 | n + 3             | n + 3        |
+    | 2 | n + 4             | n + 4        |
+    | 3 | n + 7             | n + 5        |
+    | 4 | n + 8             | n + 6        |
+
+    The improved algorithm uses a more sophisticated assignment of helpers to
+    cycle elements, avoiding redundant swaps between cycles.
+
+    Reference: Evans, Huang, Nguyen, "Keeler's Theorem and Products of Distinct
+    Transpositions", American Mathematical Monthly 121 (2014), 136-144. -/
+def optimalTranspositionCount {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) : ℕ :=
+  let n := σ.support.card -- number of moved elements
+  let r := σ.cycleType.card -- number of cycles
+  if r = 0 then 0 else n + r + 2
+
+/-- Keeler's algorithm achieves its stated transposition count. -/
+theorem keeler_achieves_count {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (x y : α)
+    (hx : x ∉ σ.support)
+    (hy : y ∉ σ.support)
+    (hxy : x ≠ y) :
+    ∃ (seq : TranspositionSeq α),
+      applySeq σ seq = 1 ∧
+      allInvolveHelper seq x y ∧
+      allDistinct seq ∧
+      seq.length = keelerTranspositionCount σ := by
+  sorry
+
+/-- The optimal lower bound: any valid restoration sequence requires at least
+    n + r + 2 transpositions, where n is the number of moved elements and r
+    is the number of disjoint cycles.
+
+    This is the true optimality result from Evans et al. (2014), Theorem 1.
+
+    **Proof sketch**: Each of the n non-fixed elements must be "touched" by
+    at least one transposition. Additionally, coordinating the helpers across
+    r cycles requires at least r + 2 additional transpositions. The paper
+    provides a detailed counting argument showing this bound is tight. -/
+theorem optimal_lower_bound {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (x y : α)
+    (hx : x ∉ σ.support)
+    (hy : y ∉ σ.support)
+    (hxy : x ≠ y) :
+    ∀ (seq : TranspositionSeq α),
+      applySeq σ seq = 1 →
+      allInvolveHelper seq x y →
+      allDistinct seq →
+      seq.length ≥ optimalTranspositionCount σ := by
+  sorry
+
+/-- There exists an algorithm achieving the optimal bound n + r + 2.
+
+    This is the constructive part of Evans et al. (2014), Theorem 1.
+    The improved algorithm assigns helpers to cycle elements more efficiently
+    than Keeler's original construction. -/
+theorem optimal_achievable {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (x y : α)
+    (hx : x ∉ σ.support)
+    (hy : y ∉ σ.support)
+    (hxy : x ≠ y) :
+    ∃ (seq : TranspositionSeq α),
+      applySeq σ seq = 1 ∧
+      allInvolveHelper seq x y ∧
+      allDistinct seq ∧
+      seq.length = optimalTranspositionCount σ := by
+  sorry
+
+end KeelerAlgorithm
