@@ -269,6 +269,14 @@ theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
     applySeq σ seq = swap x y := by
   sorry
 
+/-- Helper: Sym2 pairs with a fixed first element are distinct if the second elements differ -/
+lemma sym2_pair_inj_right {α : Type*} (a : α) (b c : α) : s(a, b) = s(a, c) → b = c := by
+  intro h
+  rw [Sym2.eq_iff] at h
+  rcases h with ⟨_, h2⟩ | ⟨h1, h2⟩
+  · exact h2
+  · rw [← h1, h2]
+
 /-- Theorem: keelerCycleSwaps produces all distinct transpositions.
 
     Proof sketch:
@@ -289,7 +297,169 @@ theorem keeler_cycle_distinct {α : Type*} [DecidableEq α]
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     allDistinct seq := by
-  sorry
+  simp only [allDistinct, keelerCycleSwaps]
+  -- The sequence is phase1 ++ phase2 ++ phase3 ++ phase4
+  -- We need to show the full concatenation is Nodup
+  -- Use List.nodup_append' repeatedly
+  set k := cycle.length with hk
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+
+  -- Define the phases for clarity
+  set phase1 := (List.range (i + 1)).attach.map fun ⟨j, hj⟩ =>
+    s(x, cycle.get ⟨j, by simp only [List.mem_range] at hj; omega⟩) with hp1
+  set phase2 := (List.range (k - i - 1)).attach.map fun ⟨j, hj⟩ =>
+    s(y, cycle.get ⟨i + 1 + j, by simp only [List.mem_range] at hj; omega⟩) with hp2
+  set phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)] with hp3
+  set phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)] with hp4
+
+  -- Phase 1 is Nodup
+  have h1_nodup : phase1.Nodup := by
+    apply List.Nodup.map
+    · -- Injectivity
+      intro ⟨j1, hj1⟩ ⟨j2, hj2⟩ heq
+      simp only [Subtype.mk.injEq]
+      simp only [List.mem_range] at hj1 hj2
+      apply sym2_pair_inj_right at heq
+      have hinj := List.Nodup.get_inj_iff hcycle_nodup |>.mp heq
+      exact congrArg Fin.val hinj
+    · exact List.nodup_attach.mpr List.nodup_range
+
+  -- Phase 2 is Nodup
+  have h2_nodup : phase2.Nodup := by
+    apply List.Nodup.map
+    · intro ⟨j1, hj1⟩ ⟨j2, hj2⟩ heq
+      simp only [Subtype.mk.injEq]
+      simp only [List.mem_range] at hj1 hj2
+      apply sym2_pair_inj_right at heq
+      have hinj := List.Nodup.get_inj_iff hcycle_nodup |>.mp heq
+      have : i + 1 + j1 = i + 1 + j2 := congrArg Fin.val hinj
+      omega
+    · exact List.nodup_attach.mpr List.nodup_range
+
+  -- Phase 3 is Nodup (singleton)
+  have h3_nodup : phase3.Nodup := List.nodup_singleton _
+
+  -- Phase 4 is Nodup (singleton)
+  have h4_nodup : phase4.Nodup := List.nodup_singleton _
+
+  -- Now prove disjointness between all pairs of phases
+  -- Phase 1 disjoint from Phase 2 (x ≠ y)
+  have h12_disj : phase1.Disjoint phase2 := by
+    simp only [hp1, hp2]
+    intro t ht1 ht2
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht1 ht2
+    obtain ⟨j1, _, rfl⟩ := ht1
+    obtain ⟨j2, hj2_range, heq⟩ := ht2
+    -- heq : s(y, c[i+1+j2]) = s(x, c[j1])
+    -- Sym2.eq_iff: (y = x ∧ ...) ∨ (y = c[j1] ∧ c[i+1+j2] = x)
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨hyx, _⟩ | ⟨_, hcx⟩
+    · exact hxy hyx.symm
+    · simp only [List.mem_range] at hj2_range
+      have := List.get_mem cycle ⟨i + 1 + j2, by omega⟩
+      exact hx_notin (hcx ▸ this)
+
+  -- Phase 1 disjoint from Phase 3 (indices differ)
+  have h13_disj : phase1.Disjoint phase3 := by
+    simp only [hp1, hp3]
+    intro t ht1 ht3
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists,
+               List.mem_singleton] at ht1 ht3
+    obtain ⟨j, hj_range, rfl⟩ := ht1
+    simp only [List.mem_range] at hj_range
+    -- ht3 : s(x, c[j]) = s(x, c[i+1])
+    -- Sym2.eq_iff: (x = x ∧ c[j] = c[i+1]) ∨ (x = c[i+1] ∧ c[j] = x)
+    rw [Sym2.eq_iff] at ht3
+    rcases ht3 with ⟨_, hcj⟩ | ⟨hxc, _⟩
+    · -- c[j] = c[i+1]
+      have hinj := List.Nodup.get_inj_iff hcycle_nodup |>.mp hcj
+      have : j = i + 1 := congrArg Fin.val hinj
+      omega
+    · -- x = c[i+1] - contradicts hx_notin
+      exact hx_notin (hxc ▸ List.get_mem cycle ⟨i + 1, hi1_lt⟩)
+
+  -- Phase 1 disjoint from Phase 4 (x ≠ y)
+  have h14_disj : phase1.Disjoint phase4 := by
+    simp only [hp1, hp4]
+    intro t ht1 ht4
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists,
+               List.mem_singleton] at ht1 ht4
+    obtain ⟨j, hj_range, rfl⟩ := ht1
+    simp only [List.mem_range] at hj_range
+    -- ht4 : s(x, c[j]) = s(y, c[0])
+    -- Sym2.eq_iff: (x = y ∧ c[j] = c[0]) ∨ (x = c[0] ∧ c[j] = y)
+    rw [Sym2.eq_iff] at ht4
+    rcases ht4 with ⟨hxy', _⟩ | ⟨hxc, _⟩
+    · exact hxy hxy'
+    · exact hx_notin (hxc ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+
+  -- Phase 2 disjoint from Phase 3 (x ≠ y)
+  have h23_disj : phase2.Disjoint phase3 := by
+    simp only [hp2, hp3]
+    intro t ht2 ht3
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists,
+               List.mem_singleton] at ht2 ht3
+    obtain ⟨j, _, rfl⟩ := ht2
+    -- ht3 : s(y, c[i+1+j]) = s(x, c[i+1])
+    -- Sym2.eq_iff: (y = x ∧ c[i+1+j] = c[i+1]) ∨ (y = c[i+1] ∧ c[i+1+j] = x)
+    rw [Sym2.eq_iff] at ht3
+    rcases ht3 with ⟨hyx, _⟩ | ⟨hyc, _⟩
+    · exact hxy hyx.symm
+    · exact hy_notin (hyc ▸ List.get_mem cycle ⟨i + 1, hi1_lt⟩)
+
+  -- Phase 2 disjoint from Phase 4 (indices differ: 0 < i+1)
+  have h24_disj : phase2.Disjoint phase4 := by
+    simp only [hp2, hp4]
+    intro t ht2 ht4
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists,
+               List.mem_singleton] at ht2 ht4
+    obtain ⟨j, hj_range, rfl⟩ := ht2
+    simp only [List.mem_range] at hj_range
+    -- ht4 : s(y, c[i+1+j]) = s(y, c[0])
+    -- Sym2.eq_iff: (y = y ∧ c[i+1+j] = c[0]) ∨ (y = c[0] ∧ c[i+1+j] = y)
+    rw [Sym2.eq_iff] at ht4
+    rcases ht4 with ⟨_, hcj⟩ | ⟨hyc, _⟩
+    · -- c[i+1+j] = c[0]
+      have hinj := List.Nodup.get_inj_iff hcycle_nodup |>.mp hcj
+      have : i + 1 + j = 0 := congrArg Fin.val hinj
+      omega
+    · -- y = c[0] - contradicts hy_notin
+      exact hy_notin (hyc ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+
+  -- Phase 3 disjoint from Phase 4 (x ≠ y)
+  have h34_disj : phase3.Disjoint phase4 := by
+    simp only [hp3, hp4]
+    intro t ht3 ht4
+    simp only [List.mem_singleton] at ht3 ht4
+    rw [ht3] at ht4
+    -- ht4 : s(x, c[i+1]) = s(y, c[0])
+    -- Sym2.eq_iff: (x = y ∧ c[i+1] = c[0]) ∨ (x = c[0] ∧ c[i+1] = y)
+    rw [Sym2.eq_iff] at ht4
+    rcases ht4 with ⟨hxy', _⟩ | ⟨hxc, _⟩
+    · exact hxy hxy'
+    · exact hx_notin (hxc ▸ List.get_mem cycle ⟨0, hk_pos⟩)
+
+  -- Now combine using List.Nodup.append
+  -- The association is (((phase1 ++ phase2) ++ phase3) ++ phase4)
+  have h12_nodup : (phase1 ++ phase2).Nodup :=
+    h1_nodup.append h2_nodup h12_disj
+  have h123_nodup : (phase1 ++ phase2 ++ phase3).Nodup := by
+    apply h12_nodup.append h3_nodup
+    intro t ht12 ht3
+    rw [List.mem_append] at ht12
+    rcases ht12 with ht1 | ht2
+    · exact h13_disj ht1 ht3
+    · exact h23_disj ht2 ht3
+  apply h123_nodup.append h4_nodup
+  intro t ht123 ht4
+  rw [List.mem_append] at ht123
+  rcases ht123 with ht12 | ht3
+  · rw [List.mem_append] at ht12
+    rcases ht12 with ht1 | ht2
+    · exact h14_disj ht1 ht4
+    · exact h24_disj ht2 ht4
+  · exact h34_disj ht3 ht4
 
 /-- Theorem: keelerCycleSwaps only uses transpositions involving x or y. -/
 theorem keeler_cycle_involves_helper {α : Type*} [DecidableEq α]
