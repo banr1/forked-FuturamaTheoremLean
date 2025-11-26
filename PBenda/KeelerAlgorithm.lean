@@ -164,6 +164,31 @@ lemma applySeq_singleton {α : Type*} [DecidableEq α] (σ : Perm α) (t : Trans
 lemma transpositionToPerm_mk {α : Type*} [DecidableEq α] (a b : α) :
     transpositionToPerm s(a, b) = swap a b := rfl
 
+/-- If an element is not in a transposition, the swap fixes it. -/
+lemma transpositionToPerm_apply_of_not_mem {α : Type*} [DecidableEq α]
+    (t : Transposition α) (a : α) (ha : a ∉ t) :
+    transpositionToPerm t a = a := by
+  induction t using Sym2.ind with
+  | _ x y =>
+    simp only [transpositionToPerm_mk]
+    simp only [Sym2.mem_iff, not_or] at ha
+    exact swap_apply_of_ne_of_ne ha.1 ha.2
+
+/-- Applying a sequence of swaps that don't involve `a` leaves `a` fixed. -/
+lemma applySeq_apply_of_not_mem {α : Type*} [DecidableEq α]
+    (σ : Perm α) (seq : TranspositionSeq α) (a : α)
+    (hseq : ∀ t ∈ seq, a ∉ t) :
+    (applySeq σ seq) a = σ a := by
+  induction seq generalizing σ with
+  | nil => rfl
+  | cons t ts ih =>
+    rw [applySeq_cons]
+    have ht : a ∉ t := hseq t List.mem_cons_self
+    have hts : ∀ t' ∈ ts, a ∉ t' := fun t' ht' => hseq t' (List.mem_cons_of_mem t ht')
+    rw [ih (σ * transpositionToPerm t) hts]
+    simp only [Perm.mul_apply]
+    rw [transpositionToPerm_apply_of_not_mem t a ht]
+
 /-! ## Part 2: The Core Constraint - Distinctness -/
 
 /-- A sequence of transpositions is valid if all transpositions are distinct
@@ -252,7 +277,111 @@ def keelerCycleSwaps {α : Type*} [DecidableEq α]
 def cyclePerm {α : Type*} [DecidableEq α] (cycle : List α) (_hnodup : cycle.Nodup) : Perm α :=
   cycle.formPerm
 
-/-- Theorem: keelerCycleSwaps produces a sequence that inverts the cycle. -/
+/-- Helper: After applying keeler swaps, x maps to y.
+
+    Proof trace for x:
+    - σ(x) = x (x not in cycle)
+    - After swap(x, c[0]): x → c[0]
+    - Remaining phase1/2/3 swaps: c[0] fixed (c[0] ≠ x, c[0] ≠ y, c[0] ≠ c[j] for j > 0)
+    - Phase4 swap(y, c[0]): c[0] → y -/
+lemma keeler_cycle_inverts_at_x {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    let σ := cyclePerm cycle hcycle_nodup
+    (applySeq σ seq) x = y := by
+  sorry
+
+/-- Helper: After applying keeler swaps, y maps to x. -/
+lemma keeler_cycle_inverts_at_y {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    let σ := cyclePerm cycle hcycle_nodup
+    (applySeq σ seq) y = x := by
+  sorry
+
+/-- Helper: After applying keeler swaps, cycle elements are fixed. -/
+lemma keeler_cycle_inverts_at_cycle {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup)
+    (a : α) (ha : a ∈ cycle) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    let σ := cyclePerm cycle hcycle_nodup
+    (applySeq σ seq) a = a := by
+  sorry
+
+/-- Helper: After applying keeler swaps, elements outside {x, y} ∪ cycle are fixed. -/
+lemma keeler_cycle_inverts_at_other {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup)
+    (a : α) (ha_ne_x : a ≠ x) (ha_ne_y : a ≠ y) (ha_notin : a ∉ cycle) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    let σ := cyclePerm cycle hcycle_nodup
+    (applySeq σ seq) a = a := by
+  intro seq σ
+  -- Use applySeq_apply_of_not_mem: need to show a is not in any transposition
+  rw [applySeq_apply_of_not_mem σ seq a]
+  · -- σ(a) = a because a ∉ cycle
+    exact List.formPerm_apply_of_notMem ha_notin
+  · -- Every transposition in seq doesn't involve a
+    intro t ht
+    -- Unfold seq definition
+    change t ∈ keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                 hx_notin hy_notin hxy hcycle_nodup at ht
+    simp only [keelerCycleSwaps, List.mem_append, List.mem_map, List.mem_attach,
+               true_and, Subtype.exists, List.mem_singleton] at ht
+    -- t is from phase1, phase2, phase3, or phase4
+    -- Structure: (phase1 ++ phase2 ++ phase3) ++ phase4
+    rcases ht with ((⟨j, _, rfl⟩ | ⟨j, _, rfl⟩) | rfl) | rfl
+    -- Phase 1: s(x, c[j]) - a ≠ x and a ∉ cycle
+    · simp only [Sym2.mem_iff, not_or]
+      exact ⟨ha_ne_x, fun h => ha_notin (h ▸ List.get_mem cycle _)⟩
+    -- Phase 2: s(y, c[j]) - a ≠ y and a ∉ cycle
+    · simp only [Sym2.mem_iff, not_or]
+      exact ⟨ha_ne_y, fun h => ha_notin (h ▸ List.get_mem cycle _)⟩
+    -- Phase 3: s(x, c[i+1]) - a ≠ x and a ∉ cycle
+    · simp only [Sym2.mem_iff, not_or]
+      exact ⟨ha_ne_x, fun h => ha_notin (h ▸ List.get_mem cycle _)⟩
+    -- Phase 4: s(y, c[0]) - a ≠ y and a ∉ cycle
+    · simp only [Sym2.mem_iff, not_or]
+      exact ⟨ha_ne_y, fun h => ha_notin (h ▸ List.get_mem cycle _)⟩
+
+/-- Theorem: keelerCycleSwaps produces a sequence that inverts the cycle.
+
+    Proof structure: Use Equiv.ext to show both sides agree on all elements.
+    - At x: maps to y (keeler_cycle_inverts_at_x)
+    - At y: maps to x (keeler_cycle_inverts_at_y)
+    - At cycle elements: fixed (keeler_cycle_inverts_at_cycle)
+    - At other elements: fixed (keeler_cycle_inverts_at_other) -/
 theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -265,9 +394,30 @@ theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     let σ := cyclePerm cycle hcycle_nodup
-    -- After applying the sequence, the cycle is fixed (restricted to cycle elements)
     applySeq σ seq = swap x y := by
-  sorry
+  intro seq σ
+  ext a
+  by_cases hax : a = x
+  · -- Case: a = x, should map to y
+    rw [hax]
+    rw [swap_apply_left]
+    exact keeler_cycle_inverts_at_x cycle i x y hcycle_nonempty hcycle_len hi_valid
+          hx_notin hy_notin hxy hcycle_nodup
+  by_cases hay : a = y
+  · -- Case: a = y, should map to x
+    rw [hay]
+    rw [swap_apply_right]
+    exact keeler_cycle_inverts_at_y cycle i x y hcycle_nonempty hcycle_len hi_valid
+          hx_notin hy_notin hxy hcycle_nodup
+  by_cases hac : a ∈ cycle
+  · -- Case: a ∈ cycle, should be fixed
+    rw [swap_apply_of_ne_of_ne hax hay]
+    exact keeler_cycle_inverts_at_cycle cycle i x y hcycle_nonempty hcycle_len hi_valid
+          hx_notin hy_notin hxy hcycle_nodup a hac
+  · -- Case: a ∉ {x, y} ∪ cycle, should be fixed
+    rw [swap_apply_of_ne_of_ne hax hay]
+    exact keeler_cycle_inverts_at_other cycle i x y hcycle_nonempty hcycle_len hi_valid
+          hx_notin hy_notin hxy hcycle_nodup a hax hay hac
 
 /-- Helper: Sym2 pairs with a fixed first element are distinct if the second elements differ -/
 lemma sym2_pair_inj_right {α : Type*} (a : α) (b c : α) : s(a, b) = s(a, c) → b = c := by
