@@ -654,7 +654,13 @@ noncomputable def decomposePerm {α : Type*} [DecidableEq α] [Fintype α]
 
 /-- Theorem: decomposePerm produces a valid cycle decomposition.
 
-    The result satisfies all CycleDecomposition invariants. -/
+    The result satisfies all CycleDecomposition invariants.
+
+    Proof sketch:
+    1. Non-empty: orbitList always contains at least the starting element
+    2. Length ≥ 2: we only include orbits with length ≥ 2 in the filter
+    3. Nodup: orbit elements are distinct (σ is bijective, orbit closes before repeat)
+    4. Pairwise disjoint: tracked via `seen` set; different orbits don't share elements -/
 theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
     let cycles := decomposePerm σ
     (∀ c ∈ cycles, c ≠ []) ∧
@@ -677,6 +683,33 @@ theorem decompose_roundtrip {α : Type*} [DecidableEq α] [Fintype α] (σ : Per
     cycleDecompToPerm (toCycleDecomposition σ) = σ := by
   sorry
 
+/-- Helper: elements in the go function's result are in support if current and acc elements are. -/
+private lemma orbitList_go_subset_support {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (start current : α) (acc : List α) (fuel : ℕ)
+    (hcurrent : current ∈ σ.support) (hacc : ∀ a ∈ acc, a ∈ σ.support) :
+    ∀ b ∈ orbitList.go σ start fuel current acc, b ∈ σ.support := by
+  induction fuel generalizing current acc with
+  | zero =>
+    simp only [orbitList.go, List.mem_reverse]
+    exact hacc
+  | succ n ih =>
+    simp only [orbitList.go]
+    split_ifs with heq
+    -- Case: σ current = start, so we return (current :: acc).reverse
+    · simp only [List.mem_reverse, List.mem_cons]
+      intro b hb
+      rcases hb with rfl | hb_acc
+      · exact hcurrent
+      · exact hacc b hb_acc
+    -- Case: continue with σ current
+    · apply ih
+      · exact Equiv.Perm.apply_mem_support.mpr hcurrent
+      · intro a ha
+        simp only [List.mem_cons] at ha
+        rcases ha with rfl | ha_old
+        · exact hcurrent
+        · exact hacc a ha_old
+
 /-- Elements in an orbit under σ are in the support of σ.
 
     If we start from an element in the support and follow the orbit,
@@ -684,7 +717,46 @@ theorem decompose_roundtrip {α : Type*} [DecidableEq α] [Fintype α] (σ : Per
 lemma orbitList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (start : α) (hstart : start ∈ σ.support) (fuel : ℕ)
     (b : α) (hb : b ∈ orbitList σ start fuel) : b ∈ σ.support := by
-  sorry
+  simp only [orbitList] at hb
+  have hacc : ∀ a ∈ ([] : List α), a ∈ σ.support := fun _ h => (List.not_mem_nil h).elim
+  exact orbitList_go_subset_support σ start start [] fuel hstart hacc b hb
+
+/-- Helper: every cycle in the foldl accumulator comes from an orbit of a support element. -/
+private lemma decomposePerm_foldl_mem {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (elems : List α) (helems : ∀ e ∈ elems, e ∈ σ.support)
+    (init_cycles : List (List α)) (init_seen : Finset α)
+    (hinit : ∀ c ∈ init_cycles, ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α)) :
+    let (cycles, _) := elems.foldl (fun (acc : List (List α) × Finset α) elem =>
+      let (cycles, seen) := acc
+      if elem ∈ seen then (cycles, seen)
+      else
+        let orbit := orbitList σ elem (Fintype.card α)
+        let newSeen := seen ∪ orbit.toFinset
+        if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
+        else (cycles, newSeen)
+    ) (init_cycles, init_seen)
+    ∀ c ∈ cycles, ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α) := by
+  induction elems generalizing init_cycles init_seen with
+  | nil => exact hinit
+  | cons e es ih =>
+    simp only [List.foldl_cons]
+    split_ifs with h_seen h_len
+    -- Case: e already seen → cycles unchanged
+    · apply ih
+      · intro x hx; exact helems x (List.mem_cons_of_mem e hx)
+      · exact hinit
+    -- Case: e not seen, orbit.length ≥ 2 → add orbit to cycles
+    · apply ih
+      · intro x hx; exact helems x (List.mem_cons_of_mem e hx)
+      · intro c hc
+        simp only [List.mem_cons] at hc
+        rcases hc with rfl | hc_old
+        · exact ⟨e, helems e List.mem_cons_self, rfl⟩
+        · exact hinit c hc_old
+    -- Case: e not seen, orbit.length < 2 → cycles unchanged
+    · apply ih
+      · intro x hx; exact helems x (List.mem_cons_of_mem e hx)
+      · exact hinit
 
 /-- Elements not in support are not in any cycle of the decomposition.
 
@@ -693,9 +765,20 @@ lemma orbitList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
 lemma not_mem_support_not_mem_cycle {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a : α) (ha : a ∉ σ.support)
     (c : List α) (hc : c ∈ decomposePerm σ) : a ∉ c := by
-  -- The proof relies on the fact that all cycles come from orbits of support elements
-  -- If a is not in the support, it cannot be in any orbit of a support element
-  sorry
+  -- Show that c comes from an orbit of a support element
+  simp only [decomposePerm] at hc
+  have hinit : ∀ c ∈ ([] : List (List α)), ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α) :=
+    fun _ h => (List.not_mem_nil h).elim
+  have hcycles := decomposePerm_foldl_mem σ σ.support.toList
+    (fun e he => Finset.mem_toList.mp he) [] ∅ hinit
+  simp only [List.mem_reverse] at hc
+  obtain ⟨s, hs_supp, hc_eq⟩ := hcycles c hc
+  -- Now c = orbitList σ s n for some s ∈ support
+  rw [hc_eq]
+  intro ha_in_orbit
+  -- But all elements in orbitList are in support
+  have := orbitList_subset_support σ s hs_supp (Fintype.card α) a ha_in_orbit
+  exact ha this
 
 /-- Given a cycle decomposition and helpers x, y, produce the full restoration sequence.
 
@@ -803,7 +886,47 @@ theorem keeler_full_involves_helper {α : Type*} [DecidableEq α]
     let seq := keelerFullSwaps cd splitPoints x y hsplits_len hsplits_valid
                                hx_notin hy_notin hxy
     allInvolveHelper seq x y := by
-  sorry
+  simp only [allInvolveHelper, keelerFullSwaps]
+  intro t ht
+  -- The sequence is cycleSwaps (++ [s(x,y)] if odd)
+  -- Split on whether n is odd
+  split_ifs at ht with hodd
+  -- Case: odd number of cycles, sequence is cycleSwaps ++ [s(x,y)]
+  · simp only [List.mem_append, List.mem_singleton] at ht
+    rcases ht with ht_cycles | ht_xy
+    -- t is from one of the cycle swap sequences
+    · simp only [List.mem_flatMap, List.mem_finRange] at ht_cycles
+      obtain ⟨⟨i, hi⟩, _, ht_in_cycle⟩ := ht_cycles
+      -- Apply keeler_cycle_involves_helper
+      have hinv := keeler_cycle_involves_helper
+        (cd.cycles.get ⟨i, hi⟩)
+        (splitPoints.get ⟨i, by omega⟩)
+        x y
+        (cd.all_nonempty _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (hsplits_valid i hi)
+        (hx_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (hy_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        hxy
+        (cd.all_nodup _ (List.get_mem cd.cycles ⟨i, hi⟩))
+      exact hinv t ht_in_cycle
+    -- t is s(x,y)
+    · left; rw [ht_xy]; exact Sym2.mem_mk_left x y
+  -- Case: even number of cycles, sequence is just cycleSwaps
+  · simp only [List.mem_flatMap, List.mem_finRange] at ht
+    obtain ⟨⟨i, hi⟩, _, ht_in_cycle⟩ := ht
+    have hinv := keeler_cycle_involves_helper
+      (cd.cycles.get ⟨i, hi⟩)
+      (splitPoints.get ⟨i, by omega⟩)
+      x y
+      (cd.all_nonempty _ (List.get_mem cd.cycles ⟨i, hi⟩))
+      (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩))
+      (hsplits_valid i hi)
+      (hx_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+      (hy_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+      hxy
+      (cd.all_nodup _ (List.get_mem cd.cycles ⟨i, hi⟩))
+    exact hinv t ht_in_cycle
 
 /-! ## Part 7: The Main Theorem -/
 
