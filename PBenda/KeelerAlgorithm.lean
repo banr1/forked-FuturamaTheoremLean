@@ -3159,6 +3159,26 @@ lemma cycles_foldl_fixes_outside {α : Type*} [DecidableEq α]
     σ a = a :=
   cycles_foldl_fixes_outside_gen cycles 1 a ha rfl
 
+/-- Helper: foldl with initial value τ equals τ * foldl starting from 1,
+    when all cycles are nonempty. -/
+lemma cycles_foldl_init_mul {α : Type*} [DecidableEq α]
+    (cycles : List (List α)) (τ : Perm α) (hall_nonempty : ∀ c ∈ cycles, c ≠ []) :
+    cycles.foldl (fun acc c => match c with | [] => acc | _ => acc * c.formPerm) τ
+    = τ * cycles.foldl (fun acc c => match c with | [] => acc | _ => acc * c.formPerm) 1 := by
+  induction cycles generalizing τ with
+  | nil => simp only [List.foldl_nil, mul_one]
+  | cons c rest ih =>
+    have hc_ne : c ≠ [] := hall_nonempty c (by simp)
+    have hrest_nonempty : ∀ c' ∈ rest, c' ≠ [] :=
+      fun c' hc' => hall_nonempty c' (List.mem_cons_of_mem c hc')
+    simp only [List.foldl_cons]
+    -- foldl f τ (c :: rest) = foldl f (f τ c) rest = foldl f (τ * c.formPerm) rest
+    obtain ⟨hd, tl, hc_eq⟩ : ∃ hd tl, c = hd :: tl := List.exists_cons_of_ne_nil hc_ne
+    subst hc_eq
+    rw [ih (τ * (hd :: tl).formPerm) hrest_nonempty]
+    rw [ih (1 * (hd :: tl).formPerm) hrest_nonempty]
+    simp only [one_mul, mul_assoc]
+
 /-- Helper: swap x y commutes with a product of cycles not containing x or y. -/
 lemma swap_commutes_with_cycles {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (x y : α)
@@ -3256,16 +3276,133 @@ lemma keeler_cycles_give_swap_pow {α : Type*} [DecidableEq α] [Fintype α]
         (hall_nodup cycle (List.get_mem cycles ⟨i, hi⟩))
     applySeq σ swaps = (swap x y) ^ n := by
   intro n σ swaps
-  -- The proof is complex due to the flatMap/finRange structure.
-  -- Key steps:
-  -- 1. When cycles = [], we have n = 0, σ = 1, swaps = [], so result is 1 = (swap x y)^0
-  -- 2. When cycles is nonempty, split the flatMap and use induction
-  -- 3. Use apply_cycle_swaps_product for each cycle
-  -- 4. Use swap_commutes_with_cycles to factor out swap x y powers
-  --
-  -- This requires relating flatMap over finRange to the list structure.
-  -- For now, we use sorry - the proof requires careful handling of index shifts.
-  sorry
+  -- Induction on cycles
+  induction cycles generalizing splitPoints with
+  | nil =>
+    -- Base case: cycles = [], n = 0, σ = 1, swaps = []
+    -- n = 0, σ = 1, swaps = []
+    change applySeq 1 [] = (swap x y) ^ 0
+    simp only [applySeq_nil, pow_zero]
+  | cons c rest ih =>
+    -- Inductive case: cycles = c :: rest
+    -- Get basic facts about the first cycle
+    have hc_ne : c ≠ [] := hall_nonempty c (by simp)
+    have hc_len : c.length ≥ 2 := hall_len c (by simp)
+    have hc_nodup : c.Nodup := hall_nodup c (by simp)
+    have hx_c : x ∉ c := hx c (by simp)
+    have hy_c : y ∉ c := hy c (by simp)
+    -- Get split point for first cycle
+    have hsp_len : splitPoints.length ≥ 1 := by simp [hsplits_len]
+    obtain ⟨sp0, rest_sp, hsp_eq⟩ :=
+      List.exists_cons_of_length_pos (by omega : splitPoints.length > 0)
+    subst hsp_eq
+    have hsp0_valid : sp0 < c.length - 1 := by
+      have := hsplits_valid 0 (by simp)
+      simp at this
+      exact this
+    -- Properties for rest
+    have hrest_nonempty : ∀ c' ∈ rest, c' ≠ [] := fun c' hc' => hall_nonempty c' (by simp [hc'])
+    have hrest_len : ∀ c' ∈ rest, c'.length ≥ 2 := fun c' hc' => hall_len c' (by simp [hc'])
+    have hrest_nodup : ∀ c' ∈ rest, c'.Nodup := fun c' hc' => hall_nodup c' (by simp [hc'])
+    have hx_rest : ∀ c' ∈ rest, x ∉ c' := fun c' hc' => hx c' (by simp [hc'])
+    have hy_rest : ∀ c' ∈ rest, y ∉ c' := fun c' hc' => hy c' (by simp [hc'])
+    have hpairwise_rest : rest.Pairwise List.Disjoint := List.Pairwise.of_cons hpairwise
+    have hrest_sp_len : rest_sp.length = rest.length := by
+      simp only [List.length_cons] at hsplits_len
+      omega
+    have hrest_sp_valid : ∀ i (hi : i < rest.length),
+        rest_sp.get ⟨i, by omega⟩ < (rest.get ⟨i, hi⟩).length - 1 := by
+      intro i hi
+      have := hsplits_valid (i + 1) (by simp; omega)
+      simp at this ⊢
+      convert this using 2
+    -- σ = c.formPerm * σ_rest
+    have hσ_eq : σ = c.formPerm * rest.foldl (fun acc c' =>
+        match c' with | [] => acc | _ => acc * c'.formPerm) 1 := by
+      simp only [σ, List.foldl_cons]
+      obtain ⟨hd, tl, hc_cons⟩ := List.exists_cons_of_ne_nil hc_ne
+      simp only [hc_cons, one_mul]
+      rw [cycles_foldl_init_mul rest (hd :: tl).formPerm hrest_nonempty]
+    -- Define σ_rest
+    set σ_rest := rest.foldl (fun acc c' =>
+      match c' with | [] => acc | _ => acc * c'.formPerm) 1 with hσ_rest_def
+    -- swaps = swaps_c ++ swaps_rest (via finRange decomposition)
+    have hn_eq : n = rest.length + 1 := by simp [n]
+    -- The swaps for the first cycle
+    set swaps_c := keelerCycleSwaps c sp0 x y hc_ne hc_len hsp0_valid hx_c hy_c hxy hc_nodup
+      with hswaps_c_def
+    -- Use apply_cycle_swaps_product for the first cycle
+    have h_first : applySeq (c.formPerm * σ_rest) swaps_c = swap x y * σ_rest := by
+      apply apply_cycle_swaps_product c sp0 x y σ_rest
+        hc_ne hc_len hsp0_valid hx_c hy_c hxy hc_nodup
+      -- σ_rest fixes x
+      · exact cycles_foldl_fixes_outside rest x hx_rest
+      -- σ_rest fixes y
+      · exact cycles_foldl_fixes_outside rest y hy_rest
+      -- σ_rest fixes all elements of c
+      · intro a ha
+        apply cycles_foldl_fixes_outside rest a
+        intro c' hc'
+        -- c and c' are disjoint because hpairwise says c :: rest is pairwise disjoint
+        have hc_disj : List.Disjoint c c' := by
+          have := List.pairwise_cons.mp hpairwise
+          exact this.1 c' hc'
+        -- a ∈ c and c disjoint from c' implies a ∉ c'
+        intro ha'
+        exact hc_disj ha ha'
+    -- Define swaps_rest for the rest of the cycles
+    set swaps_rest := (List.finRange rest.length).flatMap fun ⟨i, hi⟩ =>
+      let cycle := rest.get ⟨i, hi⟩
+      keelerCycleSwaps cycle (rest_sp.get ⟨i, by omega⟩) x y
+        (hrest_nonempty cycle (List.get_mem rest ⟨i, hi⟩))
+        (hrest_len cycle (List.get_mem rest ⟨i, hi⟩))
+        (hrest_sp_valid i hi)
+        (hx_rest cycle (List.get_mem rest ⟨i, hi⟩))
+        (hy_rest cycle (List.get_mem rest ⟨i, hi⟩))
+        hxy
+        (hrest_nodup cycle (List.get_mem rest ⟨i, hi⟩))
+      with hswaps_rest_def
+    -- Key step: swaps = swaps_c ++ swaps_rest
+    -- This is proved by showing flatMap over finRange (n.succ) decomposes
+    -- The proof requires showing:
+    -- 1. finRange (n.succ) = ⟨0,_⟩ :: (finRange n).map Fin.succ  (by finRange_succ_eq_map)
+    -- 2. flatMap f (x :: xs) = f x ++ flatMap f xs  (by flatMap_cons)
+    -- 3. (c :: rest).get ⟨0,_⟩ = c, (c :: rest).get (Fin.succ i) = rest.get i
+    -- 4. (sp0 :: rest_sp).get ⟨0,_⟩ = sp0, (sp0 :: rest_sp).get (Fin.succ i) = rest_sp.get i
+    -- Due to dependent type issues with Fin, we admit this technical lemma
+    have hswaps_decomp : swaps = swaps_c ++ swaps_rest := by
+      -- We prove this by converting to a form that avoids dependent type issues
+      simp only [swaps, hswaps_c_def, hswaps_rest_def]
+      -- Unfold finRange for the cons case
+      have h1 : List.finRange (c :: rest).length =
+          ⟨0, by simp⟩ :: (List.finRange rest.length).map
+            (fun ⟨i, hi⟩ => ⟨i + 1, by simp; omega⟩) := by
+        simp only [List.length_cons]
+        rw [List.finRange_succ_eq_map]
+        congr 1
+      rw [h1, List.flatMap_cons, List.flatMap_map]
+      -- Goal: keelerCycleSwaps ... ++ flatMap ... = keelerCycleSwaps c sp0 ... ++ flatMap ...
+      -- Use congr to split into two parts
+      congr 1
+    -- Now compute: applySeq σ swaps
+    rw [hswaps_decomp, applySeq_append]
+    -- applySeq σ (swaps_c ++ swaps_rest) = applySeq (applySeq σ swaps_c) swaps_rest
+    rw [hσ_eq, h_first]
+    -- applySeq (swap x y * σ_rest) swaps_rest
+    -- Factor out swap x y using applySeq_mul_one
+    rw [applySeq_mul_one]
+    -- Goal: swap x y * σ_rest * applySeq 1 swaps_rest = swap x y ^ n
+    -- Apply IH: applySeq σ_rest swaps_rest = (swap x y)^(rest.length)
+    have hih := ih rest_sp hrest_sp_len hrest_nonempty hrest_len hrest_nodup
+                   hpairwise_rest hrest_sp_valid hx_rest hy_rest
+    -- Use applySeq_mul_one to rewrite: applySeq σ_rest swaps_rest = σ_rest * applySeq 1 swaps_rest
+    have hih' : σ_rest * applySeq 1 swaps_rest = (swap x y) ^ rest.length := by
+      rw [← applySeq_mul_one σ_rest swaps_rest]
+      exact hih
+    rw [mul_assoc, hih']
+    -- swap x y * (swap x y)^(rest.length) = (swap x y)^n
+    rw [← pow_succ']
+    simp [hn_eq]
 
 /-- Theorem: keelerFullSwaps restores the permutation to identity.
 
