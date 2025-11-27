@@ -3007,6 +3007,66 @@ def keelerFullSwaps₀ {α : Type*} [DecidableEq α]
 
 /-! ## Part 6: Properties of the Full Algorithm -/
 
+/-- Key lemma: swap x y commutes with cycle permutations when x, y are not in the cycle. -/
+lemma swap_commutes_with_cycle {α : Type*} [DecidableEq α]
+    (cycle : List α) (hnodup : cycle.Nodup) (x y : α)
+    (hx : x ∉ cycle) (hy : y ∉ cycle) :
+    swap x y * cyclePerm cycle hnodup = cyclePerm cycle hnodup * swap x y := by
+  ext a
+  simp only [Perm.mul_apply, cyclePerm]
+  by_cases hax : a = x
+  · -- a = x case: swap sends x to y, formPerm fixes both
+    subst hax
+    rw [swap_apply_left, List.formPerm_apply_of_notMem hx]
+    rw [List.formPerm_apply_of_notMem hy, swap_apply_left]
+  · by_cases hay : a = y
+    · -- a = y case: swap sends y to x, formPerm fixes both
+      subst hay
+      rw [swap_apply_right, List.formPerm_apply_of_notMem hy]
+      rw [List.formPerm_apply_of_notMem hx, swap_apply_right]
+    · -- a ∉ {x, y} case
+      rw [swap_apply_of_ne_of_ne hax hay]
+      by_cases hac : a ∈ cycle
+      · -- a ∈ cycle: formPerm a ∈ cycle, so swap fixes it
+        have hfa : cycle.formPerm a ∈ cycle := by
+          -- formPerm permutes elements within the cycle
+          rw [List.formPerm_mem_iff_mem]
+          exact hac
+        have hfax : cycle.formPerm a ≠ x := fun h => hx (h ▸ hfa)
+        have hfay : cycle.formPerm a ≠ y := fun h => hy (h ▸ hfa)
+        rw [swap_apply_of_ne_of_ne hfax hfay]
+      · -- a ∉ cycle: formPerm fixes a, swap fixes a
+        rw [List.formPerm_apply_of_notMem hac]
+        rw [swap_apply_of_ne_of_ne hax hay]
+
+/-- Applying keelerCycleSwaps to (cyclePerm * σrest) where σrest fixes x, y and cycle elements
+    gives (swap x y * σrest). This is the key composition lemma.
+
+    Proof sketch:
+    1. applySeq (σcycle * σrest) swaps = (σcycle * σrest) * applySeq 1 swaps  (by applySeq_mul_one)
+    2. From keeler_cycle_inverts: σcycle * applySeq 1 swaps = swap x y
+    3. So applySeq 1 swaps = σcycle⁻¹ * swap x y
+    4. σcycle and σrest commute (disjoint supports)
+    5. σrest and swap x y commute (σrest fixes x, y)
+    6. Result follows by algebra -/
+lemma apply_cycle_swaps_product {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α) (σrest : Perm α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup)
+    (hrest_x : σrest x = x)
+    (hrest_y : σrest y = y)
+    (hrest_cycle : ∀ a ∈ cycle, σrest a = a) :
+    let σcycle := cyclePerm cycle hcycle_nodup
+    let swaps := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                  hx_notin hy_notin hxy hcycle_nodup
+    applySeq (σcycle * σrest) swaps = swap x y * σrest := by
+  sorry
+
 /-- Theorem: keelerFullSwaps restores the permutation to identity. -/
 theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
     (cd : CycleDecomposition α)
@@ -3022,6 +3082,10 @@ theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
                                hx_notin hy_notin hxy
     let σ := cycleDecompToPerm cd
     applySeq σ seq = 1 := by
+  -- Strategy: use apply_cycle_swaps_product iteratively for each cycle
+  -- After processing all n cycles, we get (swap x y)^n
+  -- If n is odd, we apply one more swap x y to get identity
+  -- Key fact: (swap x y)^2 = 1, so (swap x y)^n = 1 if n even, swap x y if n odd
   sorry
 
 /-- Swaps from different cycles are disjoint.
