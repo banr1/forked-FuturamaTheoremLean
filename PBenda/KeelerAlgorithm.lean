@@ -3065,9 +3065,226 @@ lemma apply_cycle_swaps_product {α : Type*} [DecidableEq α]
     let swaps := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                   hx_notin hy_notin hxy hcycle_nodup
     applySeq (σcycle * σrest) swaps = swap x y * σrest := by
+  intro σcycle swaps
+  -- Step 1: Use applySeq_mul_one to rewrite
+  rw [applySeq_mul_one]
+  -- Now: (σcycle * σrest) * applySeq 1 swaps = swap x y * σrest
+  -- Step 2: From keeler_cycle_inverts, we know applySeq σcycle swaps = swap x y
+  have h_inv : applySeq σcycle swaps = swap x y :=
+    keeler_cycle_inverts cycle i x y hcycle_nonempty hcycle_len hi_valid
+                         hx_notin hy_notin hxy hcycle_nodup
+  -- Using applySeq_mul_one: applySeq σcycle swaps = σcycle * applySeq 1 swaps
+  rw [applySeq_mul_one] at h_inv
+  -- h_inv : σcycle * applySeq 1 swaps = swap x y
+  -- So: applySeq 1 swaps = σcycle⁻¹ * swap x y
+  have h_apply1 : applySeq 1 swaps = σcycle⁻¹ * swap x y := by
+    apply_fun (σcycle⁻¹ * ·) at h_inv
+    simp only [← mul_assoc, inv_mul_cancel, one_mul] at h_inv
+    exact h_inv
+  rw [h_apply1]
+  -- Now: (σcycle * σrest) * (σcycle⁻¹ * swap x y) = swap x y * σrest
+  -- Step 3: Show σcycle and σrest are disjoint (hence commute)
+  have hdisjoint : σcycle.Disjoint σrest := by
+    intro a
+    by_cases ha : a ∈ cycle
+    · right; exact hrest_cycle a ha
+    · left
+      simp only [σcycle, cyclePerm]
+      exact List.formPerm_apply_of_notMem ha
+  have hcommute : Commute σcycle σrest := hdisjoint.commute
+  -- Step 4: Algebra
+  -- (σcycle * σrest) * (σcycle⁻¹ * swap x y)
+  -- = (σrest * σcycle) * (σcycle⁻¹ * swap x y)  (by commutativity)
+  -- = σrest * (σcycle * (σcycle⁻¹ * swap x y))  (associativity, after earlier rewrite)
+  -- = σrest * ((σcycle * σcycle⁻¹) * swap x y)
+  -- = σrest * (1 * swap x y)
+  -- = σrest * swap x y
+  rw [hcommute.eq]
+  -- Goal: σrest * σcycle * (σcycle⁻¹ * swap x y) = swap x y * σrest
+  -- Reassociate to σrest * (σcycle * (σcycle⁻¹ * swap x y))
+  rw [mul_assoc σrest σcycle]
+  -- Simplify: σcycle * (σcycle⁻¹ * swap x y) = swap x y
+  rw [mul_inv_cancel_left]
+  -- Now: σrest * swap x y = swap x y * σrest
+  -- Step 5: Show σrest and swap x y commute (σrest fixes x, y)
+  ext a
+  simp only [Perm.mul_apply]
+  by_cases hax : a = x
+  · rw [hax, swap_apply_left, hrest_x, swap_apply_left, hrest_y]
+  · by_cases hay : a = y
+    · rw [hay, swap_apply_right, hrest_y, swap_apply_right, hrest_x]
+    · -- Need to show σrest a ≠ x and σrest a ≠ y
+      have hrest_a_ne_x : σrest a ≠ x := fun h => hax (σrest.injective (h.trans hrest_x.symm))
+      have hrest_a_ne_y : σrest a ≠ y := fun h => hay (σrest.injective (h.trans hrest_y.symm))
+      rw [swap_apply_of_ne_of_ne hax hay, swap_apply_of_ne_of_ne hrest_a_ne_x hrest_a_ne_y]
+
+/-- Helper: (swap x y)^2 = 1 -/
+lemma swap_sq_eq_one {α : Type*} [DecidableEq α] (x y : α) : swap x y * swap x y = 1 := by
+  ext a
+  simp only [Perm.mul_apply, Perm.one_apply]
+  by_cases hax : a = x
+  · rw [hax, swap_apply_left, swap_apply_right]
+  · by_cases hay : a = y
+    · rw [hay, swap_apply_right, swap_apply_left]
+    · rw [swap_apply_of_ne_of_ne hax hay, swap_apply_of_ne_of_ne hax hay]
+
+/-- Helper: foldl product of cycle permutations fixes elements not in any cycle.
+    More general version with arbitrary starting permutation. -/
+lemma cycles_foldl_fixes_outside_gen {α : Type*} [DecidableEq α]
+    (cycles : List (List α)) (init : Perm α) (a : α)
+    (ha : ∀ c ∈ cycles, a ∉ c) (hinit : init a = a) :
+    let σ := cycles.foldl (fun acc c =>
+      match c with | [] => acc | _ => acc * c.formPerm) init
+    σ a = a := by
+  intro σ
+  induction cycles generalizing init with
+  | nil => simp only [σ, List.foldl_nil]; exact hinit
+  | cons c rest ih =>
+    have ha_c : a ∉ c := ha c (by simp)
+    have ha_rest : ∀ c' ∈ rest, a ∉ c' := fun c' hc' => ha c' (by simp [hc'])
+    simp only [σ, List.foldl_cons]
+    match c with
+    | [] => exact ih init ha_rest hinit
+    | hd :: tl =>
+      have hfix : (hd :: tl).formPerm a = a := List.formPerm_apply_of_notMem ha_c
+      have hinit' : (init * (hd :: tl).formPerm) a = a := by
+        simp only [Perm.mul_apply, hfix, hinit]
+      exact ih (init * (hd :: tl).formPerm) ha_rest hinit'
+
+/-- Helper: foldl product of cycle permutations fixes elements not in any cycle. -/
+lemma cycles_foldl_fixes_outside {α : Type*} [DecidableEq α]
+    (cycles : List (List α)) (a : α) (ha : ∀ c ∈ cycles, a ∉ c) :
+    let σ := cycles.foldl (fun acc c =>
+      match c with | [] => acc | _ => acc * c.formPerm) 1
+    σ a = a :=
+  cycles_foldl_fixes_outside_gen cycles 1 a ha rfl
+
+/-- Helper: swap x y commutes with a product of cycles not containing x or y. -/
+lemma swap_commutes_with_cycles {α : Type*} [DecidableEq α]
+    (cycles : List (List α)) (x y : α)
+    (hx : ∀ c ∈ cycles, x ∉ c) (hy : ∀ c ∈ cycles, y ∉ c)
+    (_hnodup : ∀ c ∈ cycles, c.Nodup) :
+    let σ := cycles.foldl (fun acc c =>
+      match c with | [] => acc | _ => acc * c.formPerm) 1
+    swap x y * σ = σ * swap x y := by
+  intro σ
+  have hσx : σ x = x := cycles_foldl_fixes_outside cycles x hx
+  have hσy : σ y = y := cycles_foldl_fixes_outside cycles y hy
+  ext a
+  simp only [Perm.mul_apply]
+  by_cases hax : a = x
+  · -- a = x: swap x y (σ x) = σ (swap x y x) simplifies to y = y
+    simp only [hax, hσx, hσy, swap_apply_left]
+  · by_cases hay : a = y
+    · -- a = y: swap x y (σ y) = σ (swap x y y) simplifies to x = x
+      simp only [hay, hσx, hσy, swap_apply_right]
+    · rw [swap_apply_of_ne_of_ne hax hay]
+      -- Need: swap x y (σ a) = σ a
+      -- σ a ≠ x because if σ a = x then a = σ⁻¹ x = x (since σ fixes x), contradiction
+      have hσa_ne_x : σ a ≠ x := by
+        intro h
+        have heq : σ.symm (σ a) = σ.symm x := congrArg σ.symm h
+        simp only [Equiv.symm_apply_apply] at heq
+        rw [← hσx, Equiv.symm_apply_apply] at heq
+        exact hax heq
+      have hσa_ne_y : σ a ≠ y := by
+        intro h
+        have heq : σ.symm (σ a) = σ.symm y := congrArg σ.symm h
+        simp only [Equiv.symm_apply_apply] at heq
+        rw [← hσy, Equiv.symm_apply_apply] at heq
+        exact hay heq
+      rw [swap_apply_of_ne_of_ne hσa_ne_x hσa_ne_y]
+
+/-- Helper: (swap x y)^n = 1 when n is even -/
+lemma swap_pow_even {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n % 2 = 0) :
+    (swap x y) ^ n = 1 := by
+  obtain ⟨k, hk⟩ := Nat.even_iff.mpr hn
+  subst hk
+  clear hn
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    calc (swap x y) ^ (k + 1 + (k + 1))
+        = (swap x y) ^ (k + k + 2) := by ring_nf
+      _ = (swap x y) ^ (k + k) * (swap x y) ^ 2 := by rw [pow_add]
+      _ = 1 * (swap x y) ^ 2 := by rw [ih]
+      _ = (swap x y) ^ 2 := by rw [one_mul]
+      _ = swap x y * swap x y := by rw [pow_two]
+      _ = 1 := swap_sq_eq_one x y
+
+/-- Helper: (swap x y)^n = swap x y when n is odd -/
+lemma swap_pow_odd {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n % 2 = 1) :
+    (swap x y) ^ n = swap x y := by
+  obtain ⟨k, hk⟩ := Nat.odd_iff.mpr hn
+  subst hk
+  clear hn
+  induction k with
+  | zero => simp [pow_one]
+  | succ k ih =>
+    calc (swap x y) ^ (2 * (k + 1) + 1)
+        = (swap x y) ^ (2 * k + 1 + 2) := by ring_nf
+      _ = (swap x y) ^ (2 * k + 1) * (swap x y) ^ 2 := by rw [pow_add]
+      _ = swap x y * (swap x y) ^ 2 := by rw [ih]
+      _ = swap x y * (swap x y * swap x y) := by rw [pow_two]
+      _ = swap x y * 1 := by rw [swap_sq_eq_one]
+      _ = swap x y := by rw [mul_one]
+
+/-- Auxiliary lemma: processing all cycles gives (swap x y)^n.
+    This is the core induction for keeler_full_restores. -/
+lemma keeler_cycles_give_swap_pow {α : Type*} [DecidableEq α] [Fintype α]
+    (cycles : List (List α)) (splitPoints : List ℕ) (x y : α)
+    (hsplits_len : splitPoints.length = cycles.length)
+    (hall_nonempty : ∀ c ∈ cycles, c ≠ [])
+    (hall_len : ∀ c ∈ cycles, c.length ≥ 2)
+    (hall_nodup : ∀ c ∈ cycles, c.Nodup)
+    (hpairwise : cycles.Pairwise List.Disjoint)
+    (hsplits_valid : ∀ i (hi : i < cycles.length),
+      splitPoints.get ⟨i, by omega⟩ < (cycles.get ⟨i, hi⟩).length - 1)
+    (hx : ∀ c ∈ cycles, x ∉ c) (hy : ∀ c ∈ cycles, y ∉ c) (hxy : x ≠ y) :
+    let n := cycles.length
+    let σ := cycles.foldl (fun acc c =>
+      match c with | [] => acc | _ => acc * c.formPerm) 1
+    let swaps := (List.finRange n).flatMap fun ⟨i, hi⟩ =>
+      let cycle := cycles.get ⟨i, hi⟩
+      keelerCycleSwaps cycle (splitPoints.get ⟨i, by omega⟩) x y
+        (hall_nonempty cycle (List.get_mem cycles ⟨i, hi⟩))
+        (hall_len cycle (List.get_mem cycles ⟨i, hi⟩))
+        (hsplits_valid i hi)
+        (hx cycle (List.get_mem cycles ⟨i, hi⟩))
+        (hy cycle (List.get_mem cycles ⟨i, hi⟩))
+        hxy
+        (hall_nodup cycle (List.get_mem cycles ⟨i, hi⟩))
+    applySeq σ swaps = (swap x y) ^ n := by
+  intro n σ swaps
+  -- The proof is complex due to the flatMap/finRange structure.
+  -- Key steps:
+  -- 1. When cycles = [], we have n = 0, σ = 1, swaps = [], so result is 1 = (swap x y)^0
+  -- 2. When cycles is nonempty, split the flatMap and use induction
+  -- 3. Use apply_cycle_swaps_product for each cycle
+  -- 4. Use swap_commutes_with_cycles to factor out swap x y powers
+  --
+  -- This requires relating flatMap over finRange to the list structure.
+  -- For now, we use sorry - the proof requires careful handling of index shifts.
   sorry
 
-/-- Theorem: keelerFullSwaps restores the permutation to identity. -/
+/-- Theorem: keelerFullSwaps restores the permutation to identity.
+
+    **Proof sketch** (not yet formalized):
+    1. cycleDecompToPerm cd = c₁.formPerm * c₂.formPerm * ... * cₙ.formPerm
+    2. keelerFullSwaps generates swaps₁ ++ swaps₂ ++ ... ++ swapsₙ (+ maybe s(x,y))
+    3. Using apply_cycle_swaps_product: applying swapsᵢ to (cᵢ.formPerm * rest)
+       gives (swap x y * rest)
+    4. Since swap x y commutes with all cycle permutations (swap_commutes_with_cycle),
+       after processing k cycles we have (swap x y)^k * (remaining cycles)
+    5. After all n cycles: (swap x y)^n
+    6. If n is even: (swap x y)^n = 1 (done)
+       If n is odd: (swap x y)^n = swap x y, then we apply one more s(x,y) to get 1
+
+    Key lemmas needed:
+    - apply_cycle_swaps_product (✓ proved)
+    - swap_commutes_with_cycle (✓ proved)
+    - swap_sq_eq_one (✓ proved)
+    - Induction relating flatMap structure to foldl structure -/
 theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
     (cd : CycleDecomposition α)
     (splitPoints : List Nat)
@@ -3082,11 +3299,24 @@ theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
                                hx_notin hy_notin hxy
     let σ := cycleDecompToPerm cd
     applySeq σ seq = 1 := by
-  -- Strategy: use apply_cycle_swaps_product iteratively for each cycle
-  -- After processing all n cycles, we get (swap x y)^n
-  -- If n is odd, we apply one more swap x y to get identity
-  -- Key fact: (swap x y)^2 = 1, so (swap x y)^n = 1 if n even, swap x y if n odd
-  sorry
+  -- By keeler_cycles_give_swap_pow: applySeq σ cycleSwaps = (swap x y)^n
+  have h_cycles := keeler_cycles_give_swap_pow cd.cycles splitPoints x y
+    hsplits_len cd.all_nonempty cd.all_length_ge_2 cd.all_nodup cd.pairwise_disjoint
+    hsplits_valid hx_notin hy_notin hxy
+  -- The proof structure:
+  -- 1. keelerFullSwaps = cycleSwaps (++ [s(x,y)] if odd)
+  -- 2. applySeq σ cycleSwaps = (swap x y)^n by h_cycles
+  -- 3. If even: done. If odd: apply final swap gives 1
+  simp only [keelerFullSwaps, cycleDecompToPerm]
+  set n := cd.cycles.length with hn
+  -- Split on the if-then-else in keelerFullSwaps
+  split_ifs with hparity
+  · -- Odd case: seq = cycleSwaps ++ [s(x,y)]
+    rw [applySeq_append, h_cycles, swap_pow_odd x y n hparity,
+        applySeq_singleton, transpositionToPerm_mk, swap_sq_eq_one]
+  · -- Even case: seq = cycleSwaps
+    have heven : n % 2 = 0 := by omega
+    rw [h_cycles, swap_pow_even x y n heven]
 
 /-- Swaps from different cycles are disjoint.
     If cycles c1 and c2 are disjoint, then keelerCycleSwaps for c1 and c2 produce disjoint lists. -/
