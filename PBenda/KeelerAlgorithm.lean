@@ -2218,6 +2218,63 @@ theorem keeler_cycle_distinct {α : Type*} [DecidableEq α]
     · exact h24_disj ht2 ht4
   · exact h34_disj ht3 ht4
 
+/-- The swap s(x,y) is not in keelerCycleSwaps because all swaps involve a cycle element. -/
+lemma keeler_cycle_swap_xy_not_mem {α : Type*} [DecidableEq α]
+    (cycle : List α) (i : Nat) (x y : α)
+    (hcycle_nonempty : cycle ≠ [])
+    (hcycle_len : cycle.length ≥ 2)
+    (hi_valid : i < cycle.length - 1)
+    (hx_notin : x ∉ cycle)
+    (hy_notin : y ∉ cycle)
+    (hxy : x ≠ y)
+    (hcycle_nodup : cycle.Nodup) :
+    let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
+                                hx_notin hy_notin hxy hcycle_nodup
+    s(x, y) ∉ seq := by
+  simp only [keelerCycleSwaps]
+  intro hmem
+  -- hmem : s(x,y) ∈ phase1 ++ phase2 ++ phase3 ++ phase4
+  simp only [List.mem_append] at hmem
+  set k := cycle.length with hk
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+  rcases hmem with ((hmem | hmem) | hmem) | hmem
+  · -- s(x,y) ∈ phase1: s(x, c[j]) for j ≤ i
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem
+    obtain ⟨j, hj, heq⟩ := hmem
+    simp only [List.mem_range] at hj
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨_, hy_eq⟩ | ⟨hx_eq, _⟩
+    · exact hy_notin (hy_eq.symm ▸ List.get_mem cycle _)
+    · exact hxy hx_eq
+  · -- s(x,y) ∈ phase2: s(y, c[j]) for j > i
+    simp only [List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem
+    obtain ⟨j, hj, heq⟩ := hmem
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨hxy', _⟩ | ⟨hy_eq, hx_eq⟩
+    · exact hxy hxy'.symm
+    · exact hx_notin (hx_eq.symm ▸ List.get_mem cycle _)
+  · -- s(x,y) ∈ phase3: [s(x, c[i+1])]
+    -- hmem : s(x, y) = s(x, c[i+1])
+    -- Sym2.eq_iff: (x = x ∧ y = c[i+1]) ∨ (x = c[i+1] ∧ y = x)
+    simp only [List.mem_singleton] at hmem
+    rw [Sym2.eq_iff] at hmem
+    rcases hmem with ⟨_, hy_eq⟩ | ⟨hx_eq, _⟩
+    · -- y = c[i+1], so y ∈ cycle
+      exact hy_notin (hy_eq ▸ List.get_mem cycle _)
+    · -- x = c[i+1], so x ∈ cycle
+      exact hx_notin (hx_eq ▸ List.get_mem cycle _)
+  · -- s(x,y) ∈ phase4: [s(y, c[0])]
+    -- hmem : s(x, y) = s(y, c[0])
+    -- Sym2.eq_iff: (x = y ∧ y = c[0]) ∨ (x = c[0] ∧ y = y)
+    simp only [List.mem_singleton] at hmem
+    rw [Sym2.eq_iff] at hmem
+    rcases hmem with ⟨hxy', _⟩ | ⟨hx_eq, _⟩
+    · -- x = y, contradiction
+      exact hxy hxy'
+    · -- x = c[0], so x ∈ cycle
+      exact hx_notin (hx_eq ▸ List.get_mem cycle _)
+
 /-- Theorem: keelerCycleSwaps only uses transpositions involving x or y. -/
 theorem keeler_cycle_involves_helper {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
@@ -2967,6 +3024,44 @@ theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
     applySeq σ seq = 1 := by
   sorry
 
+/-- Swaps from different cycles are disjoint.
+    If cycles c1 and c2 are disjoint, then keelerCycleSwaps for c1 and c2 produce disjoint lists. -/
+lemma keeler_cycle_swaps_disjoint {α : Type*} [DecidableEq α]
+    (cycle1 cycle2 : List α) (i1 i2 : Nat) (x y : α)
+    (hc1_ne : cycle1 ≠ []) (hc1_len : cycle1.length ≥ 2) (hi1 : i1 < cycle1.length - 1)
+    (hc2_ne : cycle2 ≠ []) (hc2_len : cycle2.length ≥ 2) (hi2 : i2 < cycle2.length - 1)
+    (hx_notin1 : x ∉ cycle1) (hy_notin1 : y ∉ cycle1)
+    (hx_notin2 : x ∉ cycle2) (hy_notin2 : y ∉ cycle2)
+    (hxy : x ≠ y)
+    (hc1_nodup : cycle1.Nodup) (hc2_nodup : cycle2.Nodup)
+    (hdisjoint : cycle1.Disjoint cycle2) :
+    (keelerCycleSwaps cycle1 i1 x y hc1_ne hc1_len hi1 hx_notin1 hy_notin1 hxy hc1_nodup).Disjoint
+    (keelerCycleSwaps cycle2 i2 x y hc2_ne hc2_len hi2 hx_notin2 hy_notin2 hxy hc2_nodup) := by
+  intro t ht1 ht2
+  -- t is in both sequences
+  -- t from seq1 is either s(x, c1[j]) or s(y, c1[j]) for some c1[j] in cycle1
+  -- t from seq2 is either s(x, c2[k]) or s(y, c2[k]) for some c2[k] in cycle2
+  -- Since cycles are disjoint, c1[j] ≠ c2[k] for any j, k
+  -- So t can't be in both lists
+  simp only [keelerCycleSwaps, List.mem_append, List.mem_map, List.mem_attach, true_and,
+             Subtype.exists, List.mem_singleton] at ht1 ht2
+  -- Extract the structure of t from each sequence
+  rcases ht1 with ((⟨j1, _, rfl⟩ | ⟨j1, _, rfl⟩) | rfl) | rfl <;>
+  rcases ht2 with ((⟨j2, _, heq⟩ | ⟨j2, _, heq⟩) | heq) | heq <;>
+  · -- All cases: s(a, c1[j1]) = s(b, c2[j2]) where a,b ∈ {x,y}
+    rw [Sym2.eq_iff] at heq
+    rcases heq with ⟨_, hc_eq⟩ | ⟨ha_eq, hc_eq⟩
+    all_goals (
+      try exact hdisjoint (List.get_mem cycle1 _) (hc_eq ▸ List.get_mem cycle2 _)
+      try exact hdisjoint (List.get_mem cycle1 _) (hc_eq.symm ▸ List.get_mem cycle2 _)
+      try exact hx_notin1 (ha_eq.symm ▸ List.get_mem cycle1 _)
+      try exact hy_notin1 (ha_eq.symm ▸ List.get_mem cycle1 _)
+      try exact hx_notin2 (ha_eq ▸ List.get_mem cycle2 _)
+      try exact hy_notin2 (ha_eq ▸ List.get_mem cycle2 _)
+      try exact hxy ha_eq
+      try exact hxy ha_eq.symm
+    )
+
 /-- Theorem: keelerFullSwaps produces all distinct transpositions. -/
 theorem keeler_full_distinct {α : Type*} [DecidableEq α]
     (cd : CycleDecomposition α)
@@ -2981,7 +3076,96 @@ theorem keeler_full_distinct {α : Type*} [DecidableEq α]
     let seq := keelerFullSwaps cd splitPoints x y hsplits_len hsplits_valid
                                hx_notin hy_notin hxy
     allDistinct seq := by
-  sorry
+  simp only [allDistinct, keelerFullSwaps]
+  set n := cd.cycles.length with hn
+  set cycleSwaps := (List.finRange n).flatMap fun ⟨i, hi⟩ =>
+    let cycle := cd.cycles.get ⟨i, hi⟩
+    have hcycle_mem : cycle ∈ cd.cycles := List.get_mem cd.cycles ⟨i, hi⟩
+    have hcycle_nonempty : cycle ≠ [] := cd.all_nonempty cycle hcycle_mem
+    have hcycle_len : cycle.length ≥ 2 := cd.all_length_ge_2 cycle hcycle_mem
+    have hcycle_nodup : cycle.Nodup := cd.all_nodup cycle hcycle_mem
+    have hsplit_idx : i < splitPoints.length := by omega
+    let splitPt := splitPoints.get ⟨i, hsplit_idx⟩
+    have hsplit_valid : splitPt < cycle.length - 1 := hsplits_valid i hi
+    keelerCycleSwaps cycle splitPt x y
+      hcycle_nonempty hcycle_len hsplit_valid
+      (hx_notin cycle hcycle_mem) (hy_notin cycle hcycle_mem)
+      hxy hcycle_nodup
+  -- Prove cycleSwaps is Nodup using List.nodup_flatMap
+  have hcycleSwaps_nodup : cycleSwaps.Nodup := by
+    rw [List.nodup_flatMap]
+    constructor
+    · -- Each cycle's swaps are nodup
+      intro ⟨i, hi⟩ _
+      exact keeler_cycle_distinct
+        (cd.cycles.get ⟨i, hi⟩)
+        (splitPoints.get ⟨i, by omega⟩)
+        x y
+        (cd.all_nonempty _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (hsplits_valid i hi)
+        (hx_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        (hy_notin _ (List.get_mem cd.cycles ⟨i, hi⟩))
+        hxy
+        (cd.all_nodup _ (List.get_mem cd.cycles ⟨i, hi⟩))
+    · -- Swaps from different cycles are disjoint
+      refine List.Pairwise.imp ?_ (List.nodup_finRange n)
+      intro ⟨i, hi⟩ ⟨j, hj⟩ hij
+      simp only [Function.onFun, ne_eq] at hij ⊢
+      have hi' : i < n := hi
+      have hj' : j < n := hj
+      have hci_mem : cd.cycles.get ⟨i, hi'⟩ ∈ cd.cycles := List.get_mem cd.cycles ⟨i, hi'⟩
+      have hcj_mem : cd.cycles.get ⟨j, hj'⟩ ∈ cd.cycles := List.get_mem cd.cycles ⟨j, hj'⟩
+      have hdisjoint : (cd.cycles.get ⟨i, hi'⟩).Disjoint (cd.cycles.get ⟨j, hj'⟩) := by
+        have hpw := cd.pairwise_disjoint
+        rw [List.pairwise_iff_get] at hpw
+        have hne : i ≠ j := fun heq => hij (Fin.ext heq)
+        rcases Nat.lt_trichotomy i j with hlt | heq | hgt
+        · exact hpw ⟨i, hi'⟩ ⟨j, hj'⟩ hlt
+        · exact (hne heq).elim
+        · exact List.disjoint_comm.mp (hpw ⟨j, hj'⟩ ⟨i, hi'⟩ hgt)
+      exact keeler_cycle_swaps_disjoint
+        (cd.cycles.get ⟨i, hi'⟩) (cd.cycles.get ⟨j, hj'⟩)
+        (splitPoints.get ⟨i, by omega⟩) (splitPoints.get ⟨j, by omega⟩)
+        x y
+        (cd.all_nonempty _ hci_mem) (cd.all_length_ge_2 _ hci_mem) (hsplits_valid i hi')
+        (cd.all_nonempty _ hcj_mem) (cd.all_length_ge_2 _ hcj_mem) (hsplits_valid j hj')
+        (hx_notin _ hci_mem) (hy_notin _ hci_mem)
+        (hx_notin _ hcj_mem) (hy_notin _ hcj_mem)
+        hxy
+        (cd.all_nodup _ hci_mem) (cd.all_nodup _ hcj_mem)
+        hdisjoint
+  -- Split on whether n is odd
+  split_ifs with hodd
+  -- Case: odd number of cycles, sequence is cycleSwaps ++ [s(x,y)]
+  · apply List.Nodup.append
+    · -- cycleSwaps is Nodup
+      exact hcycleSwaps_nodup
+    · -- [s(x,y)] is Nodup
+      exact List.nodup_singleton _
+    · -- cycleSwaps disjoint from [s(x,y)]
+      intro t ht_cycles ht_xy
+      simp only [List.mem_singleton] at ht_xy
+      simp only [cycleSwaps, List.mem_flatMap, List.mem_finRange] at ht_cycles
+      obtain ⟨⟨i, hi⟩, _, ht_in_cycle⟩ := ht_cycles
+      -- t is from keelerCycleSwaps for cycle i, and t = s(x,y)
+      rw [ht_xy] at ht_in_cycle
+      -- But s(x,y) ∉ keelerCycleSwaps by keeler_cycle_swap_xy_not_mem
+      have hcycle_mem : cd.cycles.get ⟨i, hi⟩ ∈ cd.cycles := List.get_mem cd.cycles ⟨i, hi⟩
+      exact keeler_cycle_swap_xy_not_mem
+        (cd.cycles.get ⟨i, hi⟩)
+        (splitPoints.get ⟨i, by omega⟩)
+        x y
+        (cd.all_nonempty _ hcycle_mem)
+        (cd.all_length_ge_2 _ hcycle_mem)
+        (hsplits_valid i hi)
+        (hx_notin _ hcycle_mem)
+        (hy_notin _ hcycle_mem)
+        hxy
+        (cd.all_nodup _ hcycle_mem)
+        ht_in_cycle
+  -- Case: even number of cycles, sequence is just cycleSwaps
+  · exact hcycleSwaps_nodup
 
 /-- Theorem: keelerFullSwaps only uses transpositions involving x or y. -/
 theorem keeler_full_involves_helper {α : Type*} [DecidableEq α]
