@@ -649,7 +649,7 @@ private lemma phase1_fixes_y {α : Type*} [DecidableEq α]
 private lemma phase2_fixes_c0 {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (y : α)
     (hcycle_len : cycle.length ≥ 2)
-    (hi_valid : i < cycle.length - 1)
+    (_hi_valid : i < cycle.length - 1)
     (hy_notin : y ∉ cycle)
     (hcycle_nodup : cycle.Nodup) :
     let k := cycle.length
@@ -1012,6 +1012,14 @@ private lemma seq_sends_c0_to_ck1 {α : Type*} [DecidableEq α]
       simp only [ck1]
       congr 1
       have := List.getLast_range hrange_ne
+      simp only [this]
+      -- Need: i + 1 + (k - i - 1 - 1) = k - 1, given k ≥ 2 and i < k - 1
+      congr 1
+      ext
+      simp only []  -- normalize Fin coercions
+      -- Goal is: i + 1 + (k - i - 1 - 1) = k - 1
+      -- From hlen: k - i - 1 ≥ 1, so k ≥ i + 2
+      have hk_bound : k ≥ i + 2 := by omega
       omega
     -- Rewrite phase2 as dropLast ++ [getLast]
     have hsplit : phase2 = phase2.dropLast ++ [phase2.getLast hphase2_ne] :=
@@ -1049,33 +1057,32 @@ private lemma seq_sends_c0_to_ck1 {α : Type*} [DecidableEq α]
           · exfalso; exact hy_notin (h1 ▸ List.get_mem cycle _)
         · exact List.nodup_attach.mpr List.nodup_range
       -- t is in dropLast, so t ≠ getLast
-      have hne_last : s(y, cycle.get ⟨i + 1 + m, _⟩) ≠ phase2.getLast hphase2_ne := by
+      have hm_lt : i + 1 + m < k := by omega
+      have hne_last : s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) ≠ phase2.getLast hphase2_ne := by
         rw [hlast_eq]
-        simp only [Sym2.eq_iff, ck1, not_or, not_and]
-        intro _
-        intro heq2
-        have hinj2 := hcycle_nodup.get_inj_iff.mp heq2
-        simp only [Fin.mk.injEq] at hinj2
-        -- hinj2 says i + 1 + m = k - 1, combined with m < k - i - 1, impossible if m < k-i-2
-        -- But we need to derive m < k - i - 2 from ht
-        have hlen_dropLast : phase2.dropLast.length = phase2.length - 1 := List.length_dropLast phase2
-        have hlen_phase2 : phase2.length = k - i - 1 := by
-          simp only [phase2, List.length_map, List.length_attach, List.length_range]
-        -- The element at m is in dropLast means m corresponds to position < length - 1
-        -- But this is complex to formalize directly...
-        -- Alternative: use that t ∈ dropLast and t = getLast would contradict nodup
-        exfalso
-        have hmem_again : s(y, cycle.get ⟨i + 1 + m, _⟩) ∈ phase2.dropLast := ht
-        have heq_last : s(y, cycle.get ⟨i + 1 + m, _⟩) = phase2.getLast hphase2_ne := by
-          rw [hlast_eq]; congr 1; simp only [Fin.mk.injEq]; omega
-        rw [heq_last] at hmem_again
-        exact List.getLast_not_mem_dropLast' hphase2_ne hmem_again
+        intro heq
+        -- heq : s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) = s(y, ck1)
+        -- use that t ∈ dropLast and t = getLast would contradict nodup
+        have hmem_again : s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) ∈ phase2.dropLast := ht
+        rw [heq, ← hlast_eq] at hmem_again
+        -- getLast is in dropLast, contradicting disjointness
+        have hsplit2 := List.dropLast_append_getLast hphase2_ne
+        have hnodup2 : (phase2.dropLast ++ [phase2.getLast hphase2_ne]).Nodup :=
+          hsplit2.symm ▸ hphase2_nodup
+        have := List.disjoint_of_nodup_append hnodup2
+        exact this hmem_again (List.mem_singleton_self _)
       exfalso
       apply hne_last
       rw [hlast_eq]
+      -- Need to show s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) = s(y, ck1)
+      -- We have hinj : k - 1 = i + 1 + m from context
       congr 1
-      simp only [Fin.mk.injEq]
-      omega
+      simp only [ck1]
+      -- Need: cycle.get ⟨i + 1 + m, hm_lt⟩ = cycle.get ⟨k - 1, _⟩
+      -- Use hinj : k - 1 = i + 1 + m
+      have hfin_eq : (⟨i + 1 + m, hm_lt⟩ : Fin k) = ⟨k - 1, by omega⟩ := by
+        ext; exact hinj.symm
+      simp only [hfin_eq]
 
   -- Step 4: phase1 fixes c[k-1] (c[k-1] ∉ {x, c0, c1, ..., ci})
   have h_p1 : (applySeq 1 phase1) ck1 = ck1 := by
@@ -1125,7 +1132,7 @@ private lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
     (hcycle_nodup : cycle.Nodup)
     (j : Nat) (hj : j < cycle.length)
     (hj_pos : j ≥ 1) (hj_le_i : j ≤ i) :
-    let k := cycle.length
+    let _ := cycle.length
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     (applySeq 1 seq) (cycle.get ⟨j, hj⟩) = cycle.get ⟨j - 1, by omega⟩ := by
@@ -1235,14 +1242,20 @@ private lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
             simp only [phase1, List.getElem_map, List.getElem_attach, List.getElem_range, cj]
           · -- n > j: in after
             have hn_gt_j : n > j := Nat.lt_of_le_of_ne hn_ge_j (Ne.symm hn_eq_j)
+            have hn_ge_j1 : n ≥ j + 1 := hn_gt_j
             have h2 : (before ++ middle).length ≤ n := by
               simp only [List.length_append, hbefore_len, hmiddle_len]; omega
             rw [List.getElem_append_right h2]
             simp only [List.length_append, hbefore_len, hmiddle_len]
             simp only [after, List.getElem_map, List.getElem_attach, List.getElem_range]
             simp only [phase1, List.getElem_map, List.getElem_attach, List.getElem_range]
-            congr 2
-            omega
+            -- Goal: s(x, cycle.get ⟨n, _⟩) = s(x, cycle.get ⟨j + 1 + (n - (j + 1)), _⟩)
+            -- Since n = j + 1 + (n - (j + 1)) when n ≥ j + 1, indices are equal
+            have hn_eq : n = j + 1 + (n - (j + 1)) := by omega
+            congr 1
+            have hfin_eq : (⟨n, by omega⟩ : Fin k) = ⟨j + 1 + (n - (j + 1)), by omega⟩ := by
+              ext; exact hn_eq
+            simp only [hfin_eq]
 
     rw [hsplit]
     simp only [applySeq_append]
@@ -1322,27 +1335,32 @@ private lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
           · exact List.nodup_attach.mpr List.nodup_range
 
         -- t is in dropLast means t ≠ getLast
-        have hne_last : s(x, cycle.get ⟨m, _⟩) ≠ before.getLast hbefore_ne := by
+        have hm_lt : m < k := Nat.lt_trans hm_range hj
+        have hne_last : s(x, cycle.get ⟨m, hm_lt⟩) ≠ before.getLast hbefore_ne := by
           rw [hlast_eq]
-          simp only [Sym2.eq_iff, cj1, not_or, not_and]
-          intro _
-          intro heq2
-          have hinj2 := hcycle_nodup.get_inj_iff.mp heq2
-          simp only [Fin.mk.injEq] at hinj2
-          exfalso
-          have hmem_dropLast : s(x, cycle.get ⟨m, _⟩) ∈ before.dropLast := ht
-          rw [hinj2] at hmem_dropLast
-          have heq_last' : s(x, cycle.get ⟨j - 1, _⟩) = before.getLast hbefore_ne := by
-            rw [hlast_eq]; congr 1; simp only [Fin.mk.injEq]
-          rw [heq_last'] at hmem_dropLast
-          exact List.getLast_not_mem_dropLast' hbefore_ne hmem_dropLast
+          intro heq
+          -- heq : s(x, cycle.get ⟨m, hm_lt⟩) = s(x, cj1)
+          -- use that t ∈ dropLast and t = getLast would contradict nodup
+          have hmem_again : s(x, cycle.get ⟨m, hm_lt⟩) ∈ before.dropLast := ht
+          rw [heq, ← hlast_eq] at hmem_again
+          -- getLast is in dropLast, contradicting disjointness
+          have hsplit2 := List.dropLast_append_getLast hbefore_ne
+          have hnodup2 : (before.dropLast ++ [before.getLast hbefore_ne]).Nodup :=
+            hsplit2.symm ▸ hbefore_nodup
+          have := List.disjoint_of_nodup_append hnodup2
+          exact this hmem_again (List.mem_singleton_self _)
 
         exfalso
         apply hne_last
         rw [hlast_eq]
+        -- Goal: s(x, cycle.get ⟨m, hm_lt⟩) = s(x, cj1)
         congr 1
-        simp only [Fin.mk.injEq]
-        exact hinj
+        -- Goal: cycle.get ⟨m, hm_lt⟩ = cj1
+        simp only [cj1]
+        -- Use hinj : j - 1 = m to show indices are equal
+        have hfin_eq : (⟨m, hm_lt⟩ : Fin k) = ⟨j - 1, by omega⟩ := by
+          ext; exact hinj.symm
+        simp only [hfin_eq]
 
     -- Combine: apply in order (right-to-left via applySeq_append)
     rw [applySeq_mul_one]
@@ -1388,7 +1406,130 @@ private lemma seq_sends_ci1_to_ci {α : Type*} [DecidableEq α]
                                 hx_notin hy_notin hxy hcycle_nodup
     (applySeq 1 seq) (cycle.get ⟨i + 1, hi1_lt⟩) = cycle.get ⟨i, by omega⟩ := by
   intro k hi1_lt seq
-  sorry
+  -- Trace: c[i+1] →(p4) c[i+1] →(p3) x →(p2) x →(p1) c[i]
+  have hk_pos : 0 < k := by omega
+  let phase1 := (List.range (i + 1)).attach.map fun ⟨m, hm⟩ =>
+    have hm_lt : m < k := by simp only [List.mem_range] at hm; omega
+    s(x, cycle.get ⟨m, hm_lt⟩)
+  let phase2 := (List.range (k - i - 1)).attach.map fun ⟨m, hm⟩ =>
+    have hidx : i + 1 + m < k := by simp only [List.mem_range] at hm; omega
+    s(y, cycle.get ⟨i + 1 + m, hidx⟩)
+  let phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)]
+  let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+  let ci1 := cycle.get ⟨i + 1, hi1_lt⟩
+  let ci := cycle.get ⟨i, by omega⟩
+
+  have hseq : seq = phase1 ++ phase2 ++ phase3 ++ phase4 := rfl
+  rw [hseq]
+  simp only [applySeq_append]
+
+  -- phase4 fixes c[i+1] (c[i+1] ≠ y, c[i+1] ≠ c0)
+  have h_p4 : (applySeq 1 phase4) ci1 = ci1 := by
+    simp only [phase4, applySeq_singleton, one_mul, transpositionToPerm_mk, ci1]
+    apply swap_apply_of_ne_of_ne
+    · intro heq; exact hy_notin (heq ▸ List.get_mem cycle ⟨i + 1, hi1_lt⟩)
+    · intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      omega
+
+  -- phase3 sends c[i+1] to x (swap x c[i+1] applied to c[i+1])
+  have h_p3 : (applySeq 1 phase3) ci1 = x := by
+    simp only [phase3, applySeq_singleton, one_mul, transpositionToPerm_mk, ci1]
+    exact swap_apply_right x (cycle.get ⟨i + 1, hi1_lt⟩)
+
+  -- phase2 fixes x (x ≠ y and x ∉ cycle means x ≠ c[i+1+m])
+  have h_p2 : (applySeq 1 phase2) x = x := by
+    apply applySeq_apply_of_not_mem
+    intro t ht
+    simp only [phase2, List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht
+    obtain ⟨m, hm_range, rfl⟩ := ht
+    simp only [Sym2.mem_iff, not_or]
+    constructor
+    · intro heq; exact hxy heq
+    · intro heq; exact hx_notin (heq ▸ List.get_mem cycle _)
+
+  -- phase1 sends x to c[i]
+  -- phase1 = [s(x, c[0]), ..., s(x, c[i])], last element sends x to c[i]
+  have h_p1 : (applySeq 1 phase1) x = ci := by
+    have hphase1_ne : phase1 ≠ [] := by
+      simp only [phase1, ne_eq, List.map_eq_nil_iff, List.attach_eq_nil_iff, List.range_eq_nil]
+      omega
+    have hrange_ne : List.range (i + 1) ≠ [] := List.range_ne_nil.mpr (by omega)
+    have hattach_ne : (List.range (i + 1)).attach ≠ [] := by
+      simp only [ne_eq, List.attach_eq_nil_iff]; exact hrange_ne
+    -- Last element is s(x, c[i])
+    have hlast_eq : phase1.getLast hphase1_ne = s(x, ci) := by
+      simp only [phase1, List.getLast_map hphase1_ne, List.getLast_attach hattach_ne, ci]
+      congr 1
+      have hlast_range := List.getLast_range hrange_ne
+      simp only [hlast_range]
+      -- Goal: (x, cycle.get ⟨i + 1 - 1, _⟩) = (x, cycle.get ⟨i, _⟩)
+      -- i + 1 - 1 = i definitionally
+      rfl
+    -- Rewrite as dropLast ++ [getLast]
+    have hsplit : phase1 = phase1.dropLast ++ [phase1.getLast hphase1_ne] :=
+      (List.dropLast_append_getLast hphase1_ne).symm
+    rw [hsplit, hlast_eq]
+    -- Apply applySeq_last_swap_sends: x goes to c[i], rest fix c[i]
+    apply applySeq_last_swap_sends
+    -- Need: c[i] ∉ t for all t ∈ phase1.dropLast
+    intro t ht
+    have hmem : t ∈ phase1 := List.dropLast_subset phase1 ht
+    simp only [phase1, List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem
+    obtain ⟨m, hm_range, rfl⟩ := hmem
+    simp only [Sym2.mem_iff, not_or, ci]
+    simp only [List.mem_range] at hm_range
+    constructor
+    · intro heq; exact hx_notin (heq ▸ List.get_mem cycle ⟨i, by omega⟩)
+    · intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      -- m is in dropLast of [0..i], so m < i. But hinj says m = i. Contradiction.
+      have hphase1_nodup : phase1.Nodup := by
+        simp only [phase1]
+        apply List.Nodup.map
+        · intro ⟨a, ha⟩ ⟨b, hb⟩ hab
+          simp only [Sym2.eq_iff] at hab
+          rcases hab with ⟨_, h2⟩ | ⟨h1, _⟩
+          · have := hcycle_nodup.get_inj_iff.mp h2
+            simp only [Fin.mk.injEq] at this
+            simp only [Subtype.mk.injEq]; omega
+          · exfalso; exact hx_notin (h1 ▸ List.get_mem cycle _)
+        · exact List.nodup_attach.mpr List.nodup_range
+      have hm_lt : m < k := by omega
+      have hne_last : s(x, cycle.get ⟨m, hm_lt⟩) ≠ phase1.getLast hphase1_ne := by
+        rw [hlast_eq]
+        intro heq
+        have hmem_again : s(x, cycle.get ⟨m, hm_lt⟩) ∈ phase1.dropLast := ht
+        rw [heq, ← hlast_eq] at hmem_again
+        have hsplit2 := List.dropLast_append_getLast hphase1_ne
+        have hnodup2 : (phase1.dropLast ++ [phase1.getLast hphase1_ne]).Nodup :=
+          hsplit2.symm ▸ hphase1_nodup
+        have := List.disjoint_of_nodup_append hnodup2
+        exact this hmem_again (List.mem_singleton_self _)
+      exfalso
+      apply hne_last
+      rw [hlast_eq]
+      congr 1
+      simp only [ci]
+      have hfin_eq : (⟨m, hm_lt⟩ : Fin k) = ⟨i, by omega⟩ := by
+        ext; exact hinj.symm
+      simp only [hfin_eq]
+
+  -- Combine: c[i+1] →(p4) c[i+1] →(p3) x →(p2) x →(p1) c[i]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p4]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p3]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p2]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply, Perm.one_apply]
+  exact h_p1
 
 -- Helper for case i+1 < j < k: c[j] → c[j-1] via phase2
 -- Trace: c[j] →(p4) c[j] →(p3) c[j] →(p2,swap j) y →(p2,< j) c[j-1] →(p1) c[j-1]
@@ -1402,12 +1543,264 @@ private lemma seq_sends_cj_large {α : Type*} [DecidableEq α]
     (hxy : x ≠ y)
     (hcycle_nodup : cycle.Nodup)
     (j : Nat) (hj : j < cycle.length) (hj_gt_i1 : j > i + 1) :
-    let k := cycle.length
+    let _k := cycle.length
     let seq := keelerCycleSwaps cycle i x y hcycle_nonempty hcycle_len hi_valid
                                 hx_notin hy_notin hxy hcycle_nodup
     (applySeq 1 seq) (cycle.get ⟨j, hj⟩) = cycle.get ⟨j - 1, by omega⟩ := by
   intro k seq
-  sorry
+  -- Trace: c[j] →(p4) c[j] →(p3) c[j] →(p2,swap j) y →(p2,< j) c[j-1] →(p1) c[j-1]
+  have hk_pos : 0 < k := by omega
+  have hi1_lt : i + 1 < k := by omega
+  let phase1 := (List.range (i + 1)).attach.map fun ⟨m, hm⟩ =>
+    have hm_lt : m < k := by simp only [List.mem_range] at hm; omega
+    s(x, cycle.get ⟨m, hm_lt⟩)
+  let phase2 := (List.range (k - i - 1)).attach.map fun ⟨m, hm⟩ =>
+    have hidx : i + 1 + m < k := by simp only [List.mem_range] at hm; omega
+    s(y, cycle.get ⟨i + 1 + m, hidx⟩)
+  let phase3 := [s(x, cycle.get ⟨i + 1, hi1_lt⟩)]
+  let phase4 := [s(y, cycle.get ⟨0, hk_pos⟩)]
+  let cj := cycle.get ⟨j, hj⟩
+  let cj1 := cycle.get ⟨j - 1, by omega⟩
+
+  have hseq : seq = phase1 ++ phase2 ++ phase3 ++ phase4 := rfl
+  rw [hseq]
+  simp only [applySeq_append]
+
+  -- phase4 fixes c[j] (c[j] ≠ y, c[j] ≠ c0 since j > 0)
+  have h_p4 : (applySeq 1 phase4) cj = cj := by
+    simp only [phase4, applySeq_singleton, one_mul, transpositionToPerm_mk, cj]
+    apply swap_apply_of_ne_of_ne
+    · intro heq; exact hy_notin (heq ▸ List.get_mem cycle ⟨j, hj⟩)
+    · intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      omega
+
+  -- phase3 fixes c[j] (c[j] ≠ x, c[j] ≠ c[i+1] since j > i+1)
+  have h_p3 : (applySeq 1 phase3) cj = cj := by
+    simp only [phase3, applySeq_singleton, one_mul, transpositionToPerm_mk, cj]
+    apply swap_apply_of_ne_of_ne
+    · intro heq; exact hx_notin (heq ▸ List.get_mem cycle ⟨j, hj⟩)
+    · intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      omega
+
+  -- phase2 sends c[j] → y → c[j-1]
+  -- phase2 = [s(y, c[i+1]), s(y, c[i+2]), ..., s(y, c[k-1])]
+  -- c[j] is at position j - (i+1) = j - i - 1 in this list
+  -- Use first swap to send c[j] to y, then use rest to send y to c[j-1]
+  have h_p2 : (applySeq 1 phase2) cj = cj1 := by
+    -- Split phase2 at position j - i - 1
+    -- phase2 = before ++ [s(y, cj)] ++ after
+    -- where before sends y to c[j-1] and after fixes c[j]
+    have hj_idx : j - (i + 1) < k - i - 1 := by omega
+    let before := (List.range (j - (i + 1))).attach.map fun ⟨m, hm⟩ =>
+      have hidx : i + 1 + m < k := by simp only [List.mem_range] at hm; omega
+      s(y, cycle.get ⟨i + 1 + m, hidx⟩)
+    let middle := [s(y, cj)]
+    let after := (List.range (k - i - 1 - (j - i))).attach.map fun ⟨m, hm⟩ =>
+      have hidx : j + 1 + m < k := by simp only [List.mem_range] at hm; omega
+      s(y, cycle.get ⟨j + 1 + m, hidx⟩)
+
+    have hbefore_len : before.length = j - (i + 1) := by
+      simp only [before, List.length_map, List.length_attach, List.length_range]
+    have hmiddle_len : middle.length = 1 := rfl
+    have hafter_len : after.length = k - i - 1 - (j - i) := by
+      simp only [after, List.length_map, List.length_attach, List.length_range]
+
+    -- Show phase2 = before ++ middle ++ after
+    have hsplit : phase2 = before ++ middle ++ after := by
+      apply List.ext_getElem
+      · simp only [List.length_append, hbefore_len, hmiddle_len, hafter_len]
+        simp only [phase2, List.length_map, List.length_attach, List.length_range]
+        omega
+      · intro n hn1 hn2
+        by_cases hn_lt : n < j - (i + 1)
+        · -- n in before
+          have h2 : n < (before ++ middle).length := by
+            simp only [List.length_append, hbefore_len, hmiddle_len]; omega
+          have h3 : n < before.length := by rw [hbefore_len]; omega
+          simp only [List.getElem_append_left h3, List.getElem_append_left h2]
+          simp only [before, List.getElem_map, List.getElem_attach, List.getElem_range]
+          simp only [phase2, List.getElem_map, List.getElem_attach, List.getElem_range]
+        · have hn_ge : n ≥ j - (i + 1) := Nat.not_lt.mp hn_lt
+          by_cases hn_eq : n = j - (i + 1)
+          · -- n in middle
+            have h2 : n < (before ++ middle).length := by
+              simp only [List.length_append, hbefore_len, hmiddle_len]; omega
+            have h3 : before.length ≤ n := by rw [hbefore_len]; omega
+            rw [List.getElem_append_left h2, List.getElem_append_right h3]
+            simp only [hbefore_len, hn_eq, Nat.sub_self, middle, List.getElem_singleton]
+            simp only [phase2, List.getElem_map, List.getElem_attach, List.getElem_range, cj]
+            -- Goal: s(y, cycle.get ⟨i + 1 + (j - (i + 1)), _⟩) = s(y, cycle.get ⟨j, hj⟩)
+            -- i + 1 + (j - (i + 1)) = j when j > i + 1
+            have hidx_eq : i + 1 + (j - (i + 1)) = j := by omega
+            congr 1
+            have hfin_eq : (⟨i + 1 + (j - (i + 1)), by omega⟩ : Fin k) = ⟨j, hj⟩ := by
+              ext; exact hidx_eq
+            simp only [hfin_eq]
+          · -- n in after
+            have hn_gt : n > j - (i + 1) := Nat.lt_of_le_of_ne hn_ge (Ne.symm hn_eq)
+            have h2 : (before ++ middle).length ≤ n := by
+              simp only [List.length_append, hbefore_len, hmiddle_len]; omega
+            rw [List.getElem_append_right h2]
+            simp only [List.length_append, hbefore_len, hmiddle_len]
+            simp only [after, List.getElem_map, List.getElem_attach, List.getElem_range]
+            simp only [phase2, List.getElem_map, List.getElem_attach, List.getElem_range]
+            -- Goal is about cycle.get equality
+            -- Need to show the indices are equal
+            have hn_lt_phase2 : n < k - i - 1 := by
+              simp only [phase2, List.length_map, List.length_attach, List.length_range] at hn1
+              exact hn1
+            have hidx1_lt : j + 1 + (n - (j - (i + 1) + 1)) < k := by omega
+            have hidx2_lt : i + 1 + n < k := by omega
+            have hidx_eq : j + 1 + (n - (j - (i + 1) + 1)) = i + 1 + n := by omega
+            congr 1
+            have hfin_eq : (⟨j + 1 + (n - (j - (i + 1) + 1)), hidx1_lt⟩ : Fin k) =
+                ⟨i + 1 + n, hidx2_lt⟩ := by ext; exact hidx_eq
+            simp only [hfin_eq]
+
+    rw [hsplit]
+    simp only [applySeq_append]
+
+    -- after fixes c[j] (all swaps involve c[m] for m > j)
+    have h_after : (applySeq 1 after) cj = cj := by
+      apply applySeq_apply_of_not_mem
+      intro t ht
+      simp only [after, List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht
+      obtain ⟨m, hm_range, rfl⟩ := ht
+      simp only [Sym2.mem_iff, not_or, cj]
+      simp only [List.mem_range] at hm_range
+      constructor
+      · intro heq; exact hy_notin (heq ▸ List.get_mem cycle ⟨j, hj⟩)
+      · intro heq
+        have hinj := hcycle_nodup.get_inj_iff.mp heq
+        simp only [Fin.mk.injEq] at hinj
+        omega
+
+    -- middle sends c[j] to y
+    have h_mid : (applySeq 1 middle) cj = y := by
+      simp only [middle, applySeq_singleton, one_mul, transpositionToPerm_mk, cj]
+      exact swap_apply_right y (cycle.get ⟨j, hj⟩)
+
+    -- before sends y to c[j-1]
+    have h_before : (applySeq 1 before) y = cj1 := by
+      -- Use applySeq_last_swap_sends
+      by_cases hbefore_empty : before = []
+      · -- j = i + 2, before is empty, middle sends c[j] to y
+        -- But then c[j-1] = c[i+1], and we need y → c[i+1]
+        -- Actually this case is wrong - let me reconsider
+        simp only [hbefore_empty, applySeq_nil, Perm.one_apply]
+        exfalso
+        simp only [before, List.map_eq_nil_iff,
+          List.attach_eq_nil_iff, List.range_eq_nil] at hbefore_empty
+        omega
+      · have hrange_ne : List.range (j - (i + 1)) ≠ [] := by
+          intro heq
+          simp only [List.range_eq_nil] at heq
+          omega
+        have hattach_ne : (List.range (j - (i + 1))).attach ≠ [] := by
+          simp only [ne_eq, List.attach_eq_nil_iff]; exact hrange_ne
+        -- Last element is s(y, c[j-1])
+        have hlast_eq : before.getLast hbefore_empty = s(y, cj1) := by
+          simp only [before, List.getLast_map hbefore_empty, List.getLast_attach hattach_ne, cj1]
+          congr 1
+          have hlast_range := List.getLast_range hrange_ne
+          simp only [hlast_range]
+          -- Need: cycle.get ⟨i + 1 + (j - (i + 1) - 1), _⟩ = cycle.get ⟨j - 1, _⟩
+          have hval_eq : i + 1 + (j - (i + 1) - 1) = j - 1 := by omega
+          have hfin_eq : (⟨i + 1 + (j - (i + 1) - 1), by omega⟩ : Fin k) = ⟨j - 1, by omega⟩ := by
+            ext; exact hval_eq
+          simp only [hfin_eq]
+        have hsplit' : before = before.dropLast ++ [before.getLast hbefore_empty] :=
+          (List.dropLast_append_getLast hbefore_empty).symm
+        rw [hsplit', hlast_eq]
+        apply applySeq_last_swap_sends
+        -- c[j-1] ∉ t for all t ∈ before.dropLast
+        intro t ht
+        have hmem : t ∈ before := List.dropLast_subset before ht
+        simp only [before, List.mem_map, List.mem_attach, true_and, Subtype.exists] at hmem
+        obtain ⟨m, hm_range, rfl⟩ := hmem
+        simp only [Sym2.mem_iff, not_or, cj1]
+        simp only [List.mem_range] at hm_range
+        constructor
+        · intro heq; exact hy_notin (heq ▸ List.get_mem cycle ⟨j - 1, by omega⟩)
+        · intro heq
+          have hinj := hcycle_nodup.get_inj_iff.mp heq
+          simp only [Fin.mk.injEq] at hinj
+          -- Need: m is in dropLast, so m < j - i - 2 = j - (i + 1) - 1
+          have hbefore_nodup : before.Nodup := by
+            simp only [before]
+            apply List.Nodup.map
+            · intro ⟨a, ha⟩ ⟨b, hb⟩ hab
+              simp only [Sym2.eq_iff] at hab
+              rcases hab with ⟨_, h2⟩ | ⟨h1, _⟩
+              · have := hcycle_nodup.get_inj_iff.mp h2
+                simp only [Fin.mk.injEq] at this
+                simp only [Subtype.mk.injEq]; omega
+              · exfalso; exact hy_notin (h1 ▸ List.get_mem cycle _)
+            · exact List.nodup_attach.mpr List.nodup_range
+          have hm_lt : i + 1 + m < k := by omega
+          have hne_last : s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) ≠ before.getLast hbefore_empty := by
+            rw [hlast_eq]
+            intro heq
+            have hmem_again : s(y, cycle.get ⟨i + 1 + m, hm_lt⟩) ∈ before.dropLast := ht
+            rw [heq, ← hlast_eq] at hmem_again
+            have hsplit2 := List.dropLast_append_getLast hbefore_empty
+            have hnodup2 : (before.dropLast ++ [before.getLast hbefore_empty]).Nodup :=
+              hsplit2.symm ▸ hbefore_nodup
+            have := List.disjoint_of_nodup_append hnodup2
+            exact this hmem_again (List.mem_singleton_self _)
+          exfalso
+          apply hne_last
+          rw [hlast_eq]
+          congr 1
+          simp only [cj1]
+          -- Use hinj directly (we have hinj : j - 1 = i + 1 + m)
+          have hfin_eq : (⟨i + 1 + m, hm_lt⟩ : Fin k) = ⟨j - 1, by omega⟩ := by
+            ext; exact hinj.symm
+          simp only [hfin_eq]
+
+    -- Combine
+    rw [applySeq_mul_one]
+    simp only [Perm.mul_apply]
+    rw [h_after]
+    rw [applySeq_mul_one]
+    simp only [Perm.mul_apply]
+    rw [h_mid]
+    rw [applySeq_mul_one]
+    simp only [Perm.mul_apply, Perm.one_apply]
+    exact h_before
+
+  -- phase1 fixes c[j-1] (c[j-1] ≠ x, c[j-1] ≠ c[m] for m ≤ i since j-1 > i)
+  have h_p1 : (applySeq 1 phase1) cj1 = cj1 := by
+    apply applySeq_apply_of_not_mem
+    intro t ht
+    simp only [phase1, List.mem_map, List.mem_attach, true_and, Subtype.exists] at ht
+    obtain ⟨m, hm_range, rfl⟩ := ht
+    simp only [Sym2.mem_iff, not_or, cj1]
+    simp only [List.mem_range] at hm_range
+    constructor
+    · intro heq; exact hx_notin (heq ▸ List.get_mem cycle ⟨j - 1, by omega⟩)
+    · intro heq
+      have hinj := hcycle_nodup.get_inj_iff.mp heq
+      simp only [Fin.mk.injEq] at hinj
+      omega  -- m ≤ i but j - 1 > i
+
+  -- Combine all phases
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p4]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p3]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply]
+  rw [h_p2]
+  rw [applySeq_mul_one]
+  simp only [Perm.mul_apply, Perm.one_apply]
+  exact h_p1
 
 /-- Key lemma: The Keeler sequence sends c[j] to c[(j-1) mod k].
 
@@ -2122,6 +2515,76 @@ lemma start_mem_orbitList {α : Type*} [DecidableEq α]
   simp only [orbitList]
   exact orbitList_go_mem_current σ start fuel start [] hfuel
 
+/-- If c is in the orbit of b and σ c ≠ b, then σ c is also in the orbit of b. -/
+private lemma orbitList_go_sigma_mem {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
+    (c : α) (hc : c ∈ orbitList.go σ start fuel current acc)
+    (hne : σ c ≠ start) :
+    σ c ∈ orbitList.go σ start fuel current acc := by
+  induction fuel generalizing current acc with
+  | zero =>
+    simp only [orbitList.go, List.mem_reverse] at hc ⊢
+    -- In fuel=0 case, result is acc.reverse, so c ∈ acc
+    -- We can't prove σ c ∈ acc in general without more info
+    -- This case shouldn't happen with sufficient fuel
+    sorry
+  | succ n ih =>
+    simp only [orbitList.go] at hc ⊢
+    split_ifs at hc ⊢ with heq
+    · -- Cycle complete: σ current = start
+      simp only [List.mem_reverse, List.mem_cons] at hc ⊢
+      rcases hc with rfl | hc_acc
+      · -- c = current, so σ c = start, contradiction
+        exact (hne heq).elim
+      · -- c ∈ acc, need σ c ∈ current :: acc
+        sorry -- Need more invariants about acc
+    · -- Continue iteration
+      apply ih
+      exact hc
+
+/-- Helper: If c is in the orbit starting from start, c is reachable by σ applications.
+    More precisely, if c ∈ orbitList σ start fuel, then c = σ^k(start) for some k. -/
+private lemma orbitList_go_exists_pow {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
+    (k : ℕ) (hcurr : current = (σ ^ k) start)
+    (hacc : ∀ a ∈ acc, ∃ j < k, a = (σ ^ j) start) :
+    ∀ c ∈ orbitList.go σ start fuel current acc, ∃ m, c = (σ ^ m) start := by
+  induction fuel generalizing current acc k with
+  | zero =>
+    simp only [orbitList.go, List.mem_reverse]
+    intro c hc
+    obtain ⟨j, _, hj⟩ := hacc c hc
+    exact ⟨j, hj⟩
+  | succ n ih =>
+    simp only [orbitList.go]
+    split_ifs with heq
+    · -- Cycle complete
+      intro c hc
+      simp only [List.mem_reverse, List.mem_cons] at hc
+      rcases hc with rfl | hc_acc
+      · exact ⟨k, hcurr⟩
+      · obtain ⟨j, _, hj⟩ := hacc c hc_acc
+        exact ⟨j, hj⟩
+    · -- Continue
+      apply ih (σ current) (current :: acc) (k + 1)
+      · rw [pow_succ', Perm.mul_apply, hcurr]
+      · intro a ha
+        simp only [List.mem_cons] at ha
+        rcases ha with rfl | ha_acc
+        · exact ⟨k, Nat.lt_succ_self k, hcurr⟩
+        · obtain ⟨j, hj_lt, hj⟩ := hacc a ha_acc
+          exact ⟨j, Nat.lt_succ_of_lt hj_lt, hj⟩
+
+/-- Every element in an orbit is a power of σ applied to the start. -/
+lemma orbitList_exists_pow {α : Type*} [DecidableEq α]
+    (σ : Perm α) (start : α) (fuel : ℕ)
+    (c : α) (hc : c ∈ orbitList σ start fuel) :
+    ∃ k, c = (σ ^ k) start := by
+  simp only [orbitList] at hc
+  have h := orbitList_go_exists_pow σ start fuel start [] 0
+    (by simp) (fun a ha => (List.not_mem_nil ha).elim)
+  exact h c hc
+
 /-- If two orbits share an element, they have the same elements.
     This follows from the fact that orbits are equivalence classes under the
     relation "reachable by repeated application of σ". -/
@@ -2129,7 +2592,32 @@ lemma orbitList_eq_of_mem {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a b : α) (fuel : ℕ)
     (hab : a ∈ orbitList σ b fuel) :
     (orbitList σ a fuel).toFinset = (orbitList σ b fuel).toFinset := by
-  sorry
+  -- This is a fundamental property of orbits
+  -- If a ∈ orbit(b), then orbit(a) = orbit(b) as sets
+  -- Strategy: Use MulAction.orbit_eq_iff from Mathlib
+  -- First connect our orbitList to MulAction.orbit
+  ext c
+  simp only [List.mem_toFinset]
+  constructor
+  · -- c ∈ orbitList σ a fuel → c ∈ orbitList σ b fuel
+    intro hc
+    -- c = σ^m(a) for some m, and a = σ^k(b) for some k
+    -- So c = σ^(m+k)(b), which is in the orbit of b
+    obtain ⟨m, hm⟩ := orbitList_exists_pow σ a fuel c hc
+    obtain ⟨k, hk⟩ := orbitList_exists_pow σ b fuel a hab
+    -- c = σ^(m+k)(b), need to show this is in orbitList σ b fuel
+    -- This requires that all powers of σ on b are in the orbit list
+    -- For now, we use sorry - needs more orbit structure lemmas
+    sorry
+  · -- c ∈ orbitList σ b fuel → c ∈ orbitList σ a fuel
+    intro hc
+    -- Similar reasoning: c = σ^m(b), a = σ^k(b)
+    -- So c = σ^(m-k)(a) mod cycle length
+    obtain ⟨m, hm⟩ := orbitList_exists_pow σ b fuel c hc
+    obtain ⟨k, hk⟩ := orbitList_exists_pow σ b fuel a hab
+    -- c = σ^m(b) = σ^(m-k)(a) (mod cycle length)
+    -- Need to show c ∈ orbitList σ a fuel
+    sorry
 
 /-- Helper: foldl invariant for decomposePerm.
 
