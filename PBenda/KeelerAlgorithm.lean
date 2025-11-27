@@ -3064,7 +3064,51 @@ theorem keeler_theorem {α : Type*} [DecidableEq α] [Fintype α]
       allInvolveHelper seq x y ∧
       -- 3. All transpositions are distinct
       allDistinct seq := by
-  sorry
+  -- Build the cycle decomposition of σ
+  let cd := toCycleDecomposition σ
+  -- Prove x is not in any cycle
+  have hx_notin : ∀ c ∈ cd.cycles, x ∉ c := fun c hc =>
+    not_mem_support_not_mem_cycle σ x hx c hc
+  -- Prove y is not in any cycle
+  have hy_notin : ∀ c ∈ cd.cycles, y ∉ c := fun c hc =>
+    not_mem_support_not_mem_cycle σ y hy c hc
+  -- Build the transposition sequence using split point 0 for all cycles
+  let seq := keelerFullSwaps₀ cd x y hx_notin hy_notin hxy
+  -- The sequence satisfies all three properties
+  use seq
+  refine ⟨?restores, ?involves_helper, ?distinct⟩
+  case restores =>
+    -- Need: applySeq σ seq = 1
+    -- First, σ = cycleDecompToPerm cd by decompose_roundtrip
+    -- Then apply keeler_full_restores
+    have hroundtrip : cycleDecompToPerm cd = σ := decompose_roundtrip σ
+    -- keeler_full_restores shows applySeq (cycleDecompToPerm cd) seq = 1
+    -- But we need applySeq σ seq = 1
+    rw [← hroundtrip]
+    -- Now need to show the keelerFullSwaps₀ result equals keelerFullSwaps with replicate 0
+    simp only [seq, keelerFullSwaps₀]
+    exact keeler_full_restores cd (List.replicate cd.cycles.length 0) x y
+      (by simp [List.length_replicate])
+      (fun i hi => by
+        simp only [List.get_eq_getElem, List.getElem_replicate]
+        exact Nat.sub_pos_of_lt (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩)))
+      hx_notin hy_notin hxy
+  case involves_helper =>
+    simp only [seq, keelerFullSwaps₀]
+    exact keeler_full_involves_helper cd (List.replicate cd.cycles.length 0) x y
+      (by simp [List.length_replicate])
+      (fun i hi => by
+        simp only [List.get_eq_getElem, List.getElem_replicate]
+        exact Nat.sub_pos_of_lt (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩)))
+      hx_notin hy_notin hxy
+  case distinct =>
+    simp only [seq, keelerFullSwaps₀]
+    exact keeler_full_distinct cd (List.replicate cd.cycles.length 0) x y
+      (by simp [List.length_replicate])
+      (fun i hi => by
+        simp only [List.get_eq_getElem, List.getElem_replicate]
+        exact Nat.sub_pos_of_lt (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩)))
+      hx_notin hy_notin hxy
 
 /-! ## Part 8: Transposition Counts -/
 
