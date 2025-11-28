@@ -16,11 +16,11 @@ lake build
 
 ## Structure
 
-- `PBenda/KeelerAlgorithm.lean` — Core algorithm and main theorem (fully proven)
-- `PBenda/OptimalityTheorems.lean` — Transposition count bounds (stubs)
-- `PBenda/FuturamaTest.lean` — Literate example with Futurama characters
-- `PBenda/KeelerAlgorithmTest.lean` — Property-based tests
-- `PBenda/README.md` — Complete documentation of all definitions and proofs
+- `FuturamaTheorem/KeelerAlgorithm.lean` — Core algorithm and main theorem (fully proven)
+- `FuturamaTheorem/OptimalityTheorems.lean` — Transposition count bounds (stubs)
+- `FuturamaTheorem/FuturamaTest.lean` — Literate example with Futurama characters
+- `FuturamaTheorem/KeelerAlgorithmTest.lean` — Property-based tests
+- `FuturamaTheorem/README.md` — Complete documentation of all definitions and proofs
 
 See `CLAUDE.md` for detailed project documentation.
 

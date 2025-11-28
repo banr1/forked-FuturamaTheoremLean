@@ -1,4 +1,4 @@
-# PBenda: Formalization of the Futurama Theorem
+# FuturamaTheorem: Formalization of the Futurama Theorem
 
 This folder contains the Lean 4 formalization of **Keeler's Theorem** (the Futurama Theorem), which proves that any permutation can be inverted using distinct transpositions involving two helper elements.
 

@@ -1,7 +1,7 @@
 name = "p-benda"
 version = "0.1.0"
 keywords = ["math"]
-defaultTargets = ["PBenda"]
+defaultTargets = ["FuturamaTheorem"]
 
 [leanOptions]
 pp.unicode.fun = true # pretty-prints `fun a ↦ b`
@@ -15,9 +15,9 @@ scope = "leanprover-community"
 rev = "v4.24.0"
 
 [[lean_lib]]
-name = "PBenda"
+name = "FuturamaTheorem"
 
 # Test/example files - not part of the main library
 [[lean_lib]]
-name = "PBendaTest"
-globs = ["PBenda.FuturamaTest", "PBenda.KeelerAlgorithmTest"]
+name = "FuturamaTheoremTest"
+globs = ["FuturamaTheorem.FuturamaTest", "FuturamaTheorem.KeelerAlgorithmTest"]

@@ -3,7 +3,7 @@ Copyright (c) 2025. All rights reserved.
 Released under BSD 3-Clause license as described in the file LICENSE.
 Authors: Formalization of the Futurama Theorem (Keeler's Theorem)
 -/
-import PBenda.KeelerAlgorithm
+import FuturamaTheorem.KeelerAlgorithm
 
 -- This is an example/test file, not part of mathlib
 set_option linter.style.nativeDecide false

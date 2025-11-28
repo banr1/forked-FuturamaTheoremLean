@@ -25,8 +25,8 @@ No matter how many mind swaps have occurred among a group of people, **all minds
 
 ```
 p-benda/
-├── PBenda.lean              # Main module file (imports)
-├── PBenda/
+├── FuturamaTheorem.lean              # Main module file (imports)
+├── FuturamaTheorem/
 │   ├── KeelerAlgorithm.lean # Core algorithm and proofs (~3400 lines)
 │   ├── OptimalityTheorems.lean # Transposition count bounds (stubs)
 │   ├── FuturamaTest.lean    # Literate example with Futurama characters
@@ -38,7 +38,7 @@ p-benda/
 
 ### Key Files
 
-- **`PBenda/KeelerAlgorithm.lean`** - The main formalization containing:
+- **`FuturamaTheorem/KeelerAlgorithm.lean`** - The main formalization containing:
   - `Transposition` and `TranspositionSeq` types using `Sym2` (unordered pairs)
   - `keelerCycleSwaps` - generates the 4-phase transposition sequence for a single cycle
   - `keelerFullSwaps` - handles arbitrary permutations via cycle decomposition
@@ -46,9 +46,9 @@ p-benda/
   - `applySeq` - applies transposition sequences to permutations
   - Proofs of algorithm properties (distinctness, helper involvement, length)
 
-- **`PBenda/FuturamaTest.lean`** - A literate Lean file demonstrating the algorithm on the actual character swaps from the episode
+- **`FuturamaTheorem/FuturamaTest.lean`** - A literate Lean file demonstrating the algorithm on the actual character swaps from the episode
 
-- **`PBenda/README.md`** - Complete documentation of all definitions and proofs
+- **`FuturamaTheorem/README.md`** - Complete documentation of all definitions and proofs
 
 ## Build Configuration
 
@@ -57,8 +57,8 @@ p-benda/
 - Build with: `lake build`
 
 The `lakefile.toml` defines two library targets:
-- `PBenda` - Main library (default target)
-- `PBendaTest` - Test files (`FuturamaTest.lean`, `KeelerAlgorithmTest.lean`)
+- `FuturamaTheorem` - Main library (default target)
+- `FuturamaTheoremTest` - Test files (`FuturamaTest.lean`, `KeelerAlgorithmTest.lean`)
 
 ## Key Mathlib Concepts
 
