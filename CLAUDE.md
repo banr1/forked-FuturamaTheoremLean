@@ -98,6 +98,27 @@ For a k-cycle `[c₀, c₁, ..., cₖ₋₁]` with split point `i` (where `0 ≤
 
 Total: k+2 transpositions per k-cycle.
 
+### Transposition Counts: Keeler vs Evans
+
+This implementation uses **Keeler's original algorithm** from the Futurama episode:
+- **Per k-cycle**: k+2 transpositions (leaves helpers swapped)
+- **Total for r cycles**: n + 2r + (r mod 2), where n = elements moved
+- **Optimal for**: r ≤ 2 cycles only
+
+Evans, Huang, Nguyen (2014) proved a tighter **optimal bound**:
+- **Optimal total**: n + r + 2 transpositions
+- Uses a different algorithm that coordinates helpers across cycles more efficiently
+- Proves n + r + 2 is the minimum possible
+
+| r cycles | Keeler: n+2r+(r%2) | Evans optimal: n+r+2 |
+|----------|-------------------|----------------------|
+| r=1      | n+3               | n+3 (same)           |
+| r=2      | n+4               | n+4 (same)           |
+| r=3      | n+7               | n+5                  |
+| r=4      | n+8               | n+6                  |
+
+The `OptimalityTheorems.lean` file contains stubs for proving the Evans bounds (currently `sorry`).
+
 ### Core Theorem Structure
 
 The main theorem `keeler_theorem` proves existence of a valid transposition sequence. The proof proceeds via:

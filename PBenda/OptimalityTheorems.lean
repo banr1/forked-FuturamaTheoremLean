@@ -6,22 +6,34 @@ Authors: Formalization of the Futurama Theorem (Keeler's Theorem)
 import PBenda.KeelerAlgorithm
 
 /-!
-# Optimality Theorems for Futurama/Keeler Algorithm
+# Optimality Theorems for Mind-Swap Restoration
 
-This file contains theorems about the optimal number of transpositions needed
-to restore a permutation using two helpers. These are based on the improved
-bounds from Evans, Huang, Nguyen (2014).
+This file contains theorems about transposition counts for restoring permutations
+using two helpers. It distinguishes between:
+
+1. **Keeler's algorithm** (implemented in `KeelerAlgorithm.lean`): n + 2r + (r mod 2)
+2. **Evans's optimal bound** (from the 2014 paper): n + r + 2
 
 ## Main Results (TODO - currently sorry)
 
-* `keeler_achieves_count` - Keeler's algorithm achieves its stated transposition count
-* `optimal_lower_bound` - Lower bound: n + r + 2 transpositions are necessary
-* `optimal_achievable` - Upper bound: n + r + 2 transpositions are sufficient
+* `keeler_achieves_count` - Keeler's algorithm achieves n + 2r + (r mod 2)
+  (provable using the existing implementation)
+* `optimal_lower_bound` - ANY algorithm needs ≥ n + r + 2 transpositions
+  (Evans's lower bound - independent of which algorithm is used)
+* `optimal_achievable` - There EXISTS an algorithm achieving n + r + 2
+  (Evans's upper bound - requires implementing Evans's algorithm, NOT Keeler's)
+
+## Important Note
+
+The `optimal_achievable` theorem claims existence of an optimal algorithm, but
+**this codebase only implements Keeler's algorithm**, which is NOT optimal for
+r ≥ 3 cycles. Proving `optimal_achievable` would require implementing Evans's
+different algorithm, which coordinates helpers across cycles more efficiently.
 
 ## References
 
 * Evans, Huang, Nguyen, "Keeler's Theorem and Products of Distinct Transpositions",
-  American Mathematical Monthly 121 (2014), 136-144.
+  American Mathematical Monthly 121 (2014), 136-144. [arXiv:1204.6086]
 -/
 
 namespace KeelerAlgorithm
@@ -116,7 +128,12 @@ theorem optimal_lower_bound {α : Type*} [DecidableEq α] [Fintype α]
 
     This is the constructive part of Evans et al. (2014), Theorem 1.
     The improved algorithm assigns helpers to cycle elements more efficiently
-    than Keeler's original construction. -/
+    than Keeler's original construction.
+
+    **WARNING**: Proving this theorem requires implementing Evans's algorithm,
+    which is NOT the same as Keeler's algorithm implemented in this codebase.
+    The existing `keelerFullSwaps` achieves n + 2r + (r mod 2), not n + r + 2.
+    For r ≥ 3, Evans's algorithm uses fewer transpositions. -/
 theorem optimal_achievable {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (x y : α)
     (hx : x ∉ σ.support)

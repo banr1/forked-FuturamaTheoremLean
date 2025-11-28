@@ -86,6 +86,10 @@ For a permutation σ = C₁ · C₂ · ... · Cᵣ (product of r disjoint cycles
 **Total transpositions**: n + 2r if r even, n + 2r + 1 if r odd,
 where n = Σⱼ|Cⱼ| is the number of non-fixed elements.
 
+**Note**: This is Keeler's original algorithm from the Futurama episode. Evans, Huang,
+Nguyen (2014) proved the optimal bound is n + r + 2, achievable with a different algorithm.
+Keeler's algorithm is optimal only for r ≤ 2 cycles. See `OptimalityTheorems.lean`.
+
 -/
 
 namespace KeelerAlgorithm

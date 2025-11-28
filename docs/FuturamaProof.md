@@ -2,7 +2,6 @@
 
 > **Note**: This document is reference material for the pen-and-paper proof. The actual Lean implementation in `PBenda/KeelerAlgorithm.lean` differs in some details:
 > - Uses `Sym2 α` for transpositions instead of ordered pairs
-> - Uses k+2 transpositions per k-cycle (not k+1 as stated here)
 > - Mathlib uses right-to-left composition: `(σ * τ)(a) = σ(τ(a))`, opposite to the left-to-right convention used below
 >
 > See `PROOF_PLAN.md` for the formalized proof structure.
@@ -178,8 +177,24 @@ A 4-cycle containing both helpers can be split into two disjoint 2-cycles.
 ```
 
 ### Complexity
-- For a k-cycle: exactly **k + 1** transpositions
-- For a permutation with cycle type (k₁, k₂, ..., kₘ): **Σ(kⱼ + 1) = n + m** transpositions (where n = Σkⱼ)
+
+**Keeler's Original Algorithm** (implemented in this project):
+- For a k-cycle: exactly **k + 2** transpositions (leaves helpers swapped)
+- For a permutation with m disjoint cycles of sizes k₁, k₂, ..., kₘ: **n + 2m + (m mod 2)** transpositions (where n = Σkⱼ), including a final (x,y) swap if m is odd
+- Optimal for m ≤ 2 cycles only
+
+**Evans-Huang-Nguyen Optimal Bound** (2014):
+- For any permutation with m cycles and n moved elements: **n + m + 2** transpositions
+- This is provably optimal (minimum possible)
+- Uses a different algorithm that coordinates helpers across cycles more efficiently
+- See [arXiv:1204.6086](https://arxiv.org/abs/1204.6086)
+
+| m cycles | Keeler: n+2m+(m%2) | Evans optimal: n+m+2 |
+|----------|-------------------|----------------------|
+| m=1      | n+3               | n+3 (same)           |
+| m=2      | n+4               | n+4 (same)           |
+| m=3      | n+7               | n+5                  |
+| m=4      | n+8               | n+6                  |
 
 ---
 
