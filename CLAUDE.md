@@ -24,7 +24,7 @@ No matter how many mind swaps have occurred among a group of people, **all minds
 ## Project Structure
 
 ```
-p-benda/
+FuturamaTheoremLean/
 ├── FuturamaTheorem.lean              # Main module file (imports)
 ├── FuturamaTheorem/
 │   ├── KeelerAlgorithm.lean # Core algorithm and proofs (~3400 lines)

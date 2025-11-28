@@ -1,4 +1,4 @@
-# p-benda
+# FuturamaTheoremLean
 
 Formalization of the **Futurama Theorem** (Keeler's Theorem) in Lean 4 with Mathlib.
 
