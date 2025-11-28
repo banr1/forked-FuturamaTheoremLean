@@ -3,14 +3,7 @@ Copyright (c) 2025. All rights reserved.
 Released under BSD 3-Clause license as described in the file LICENSE.
 Authors: Formalization of the Futurama Theorem (Keeler's Theorem)
 -/
-import Mathlib.GroupTheory.Perm.Basic
-import Mathlib.GroupTheory.Perm.Cycle.Basic
-import Mathlib.GroupTheory.Perm.Cycle.Type
 import Mathlib.GroupTheory.Perm.Cycle.Concrete
-import Mathlib.GroupTheory.Perm.Cycle.Factors
-import Mathlib.GroupTheory.Perm.Support
-import Mathlib.Data.List.Basic
-import Mathlib.Data.Finset.Basic
 import Mathlib.Data.Sym.Sym2
 
 /-!
@@ -217,23 +210,16 @@ lemma applySeq_first_swap_sends {α : Type*} [DecidableEq α]
   rw [applySeq_apply_of_not_mem 1 rest b hrest]
   simp only [Perm.one_apply, transpositionToPerm_mk, swap_apply_right]
 
-/-- Key helper: when a sequence ends with s(a, b) and the init doesn't involve a,
+/-- Key helper: when a sequence ends with s(a, b) and the init doesn't involve b,
     applying the sequence to a yields b.
 
-    Proof: (applySeq 1 (init ++ [s(a,b)])) a
-         = (applySeq 1 init * swap a b) a
-         = (applySeq 1 init) (swap a b a)
-         = (applySeq 1 init) b
-         = b (since a not in init means b reaches end unchanged through init)
-
-    Wait, that's not quite right. Let me think again.
-    Actually: seq = init ++ [s(a,b)]
-    applySeq 1 seq = applySeq (applySeq 1 init) [s(a,b)]
-                   = (applySeq 1 init) * s(a,b)
+    Proof: Let seq = init ++ [s(a,b)]. Then:
+      applySeq 1 seq = applySeq (applySeq 1 init) [s(a,b)]
+                     = (applySeq 1 init) * swap a b
     When applied to a:
-    ((applySeq 1 init) * s(a,b)) a = (applySeq 1 init) (s(a,b) a)
-                                   = (applySeq 1 init) b
-    Now if b ∉ init, then (applySeq 1 init) b = b. -/
+      ((applySeq 1 init) * swap a b) a = (applySeq 1 init) (swap a b a)
+                                       = (applySeq 1 init) b
+                                       = b  (since b ∉ init) -/
 lemma applySeq_last_swap_sends {α : Type*} [DecidableEq α]
     (a b : α) (init : TranspositionSeq α)
     (hinit : ∀ t ∈ init, b ∉ t) :
@@ -330,16 +316,9 @@ def keelerCycleSwaps {α : Type*} [DecidableEq α]
 def cyclePerm {α : Type*} [DecidableEq α] (cycle : List α) (_hnodup : cycle.Nodup) : Perm α :=
   cycle.formPerm
 
--- Helper: apply all of phase2 to c[i+1], resulting in y
--- Strategy: first swap s(y, c[i+1]) sends c[i+1] to y, remaining swaps fix y
---
--- Proof sketch:
--- - phase2 = [s(y, c[i+1]), s(y, c[i+2]), ..., s(y, c[k-1])]
--- - applySeq 1 phase2 = s(y, c[i+1]) * s(y, c[i+2]) * ... * s(y, c[k-1])
--- - Evaluated at ci1 = c[i+1]:
---   - rightmost swaps fix ci1 (ci1 ≠ y, ci1 ≠ c[j] for j > i+1 by nodup)
---   - leftmost swap s(y, ci1) sends ci1 to y
-private lemma phase2_sends_ci1_to_y {α : Type*} [DecidableEq α]
+/-- Phase 2 sends c[i+1] to y: the first swap s(y, c[i+1]) sends c[i+1] to y,
+    and subsequent swaps fix y. -/
+lemma phase2_sends_ci1_to_y {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (y : α)
     (hcycle_len : cycle.length ≥ 2)
     (hi_valid : i < cycle.length - 1)
@@ -436,9 +415,8 @@ private lemma phase2_sends_ci1_to_y {α : Type*} [DecidableEq α]
   rw [hhead]
   exact applySeq_first_swap_sends y ci1 phase2.tail hci1_not_in_tail
 
--- Helper: apply all of phase1 to y, result is still y
--- y is not in any transposition s(x, c[j]) since y ≠ x and y ∉ cycle
-private lemma phase1_fixes_y {α : Type*} [DecidableEq α]
+/-- Phase 1 fixes y: y is not in any transposition s(x, c[j]) since y ≠ x and y ∉ cycle. -/
+lemma phase1_fixes_y {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (_hcycle_len : cycle.length ≥ 2)
     (hi_valid : i < cycle.length - 1)
@@ -460,9 +438,8 @@ private lemma phase1_fixes_y {α : Type*} [DecidableEq α]
   · intro heq
     exact hy_notin (heq ▸ List.get_mem cycle _)
 
--- Helper: phase2 fixes c0 (c0 is not in any swap s(y, c[j]) for j > 0)
--- c0 ≠ y since y ∉ cycle, and c0 ≠ c[j] for j > 0 by nodup
-private lemma phase2_fixes_c0 {α : Type*} [DecidableEq α]
+/-- Phase 2 fixes c[0]: c[0] is not in any swap s(y, c[j]) for j > i since indices differ. -/
+lemma phase2_fixes_c0 {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (y : α)
     (hcycle_len : cycle.length ≥ 2)
     (_hi_valid : i < cycle.length - 1)
@@ -491,10 +468,9 @@ private lemma phase2_fixes_c0 {α : Type*} [DecidableEq α]
     simp only [Fin.mk.injEq] at hinj
     omega
 
--- Helper: phase1 sends c0 to x
--- phase1 = [s(x, c0), s(x, c1), ..., s(x, ci)]
--- When applied right-to-left: s(x, ci)..s(x, c1) fix c0, then s(x, c0) sends c0 → x
-private lemma phase1_sends_c0_to_x {α : Type*} [DecidableEq α]
+/-- Phase 1 sends c[0] to x: the first swap s(x, c[0]) sends c[0] to x,
+    and c[0] is fixed by all subsequent swaps s(x, c[j]) for j > 0. -/
+lemma phase1_sends_c0_to_x {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x : α)
     (hcycle_len : cycle.length ≥ 2)
     (hi_valid : i < cycle.length - 1)
@@ -575,8 +551,8 @@ private lemma phase1_sends_c0_to_x {α : Type*} [DecidableEq α]
   rw [hhead]
   exact applySeq_first_swap_sends x c0 phase1.tail hc0_not_in_tail
 
--- Helper: phase3 fixes c0 (c0 ≠ x since x ∉ cycle, c0 ≠ ci1 by nodup)
-private lemma phase3_fixes_c0 {α : Type*} [DecidableEq α]
+/-- Phase 3 fixes c[0]: c[0] ≠ x since x ∉ cycle, and c[0] ≠ c[i+1] by nodup. -/
+lemma phase3_fixes_c0 {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x : α)
     (hcycle_len : cycle.length ≥ 2)
     (hi_valid : i < cycle.length - 1)
@@ -601,7 +577,7 @@ private lemma phase3_fixes_c0 {α : Type*} [DecidableEq α]
     simp only [Fin.mk.injEq] at hinj
     omega
 
-/-- Helper: After applying keeler swaps, x maps to y.
+/-- After applying keeler swaps, x maps to y.
 
     Proof trace for x (right-to-left through the sequence):
     1. phase4 s(y, c[0]): x → x (x ∉ {y, c[0]})
@@ -683,7 +659,7 @@ lemma keeler_cycle_inverts_at_x {α : Type*} [DecidableEq α]
   -- Step 9: σ fixes y (since y ∉ cycle)
   exact List.formPerm_apply_of_notMem hy_notin
 
-/-- Helper: After applying keeler swaps, y maps to x. -/
+/-- After applying keeler swaps, y maps to x. -/
 lemma keeler_cycle_inverts_at_y {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -758,9 +734,9 @@ lemma keeler_cycle_inverts_at_y {α : Type*} [DecidableEq α]
   -- Step 10: σ fixes x (since x ∉ cycle)
   exact List.formPerm_apply_of_notMem hx_notin
 
--- Helper for case j = 0: c[0] → c[k-1]
--- Trace: c[0] →(p4) y →(p3) y →(p2) c[k-1] →(p1) c[k-1]
-private lemma seq_sends_c0_to_ck1 {α : Type*} [DecidableEq α]
+/-- Case j = 0: The sequence sends c[0] to c[k-1].
+    Trace: c[0] →(p4) y →(p2) c[k-1] →(p1) c[k-1] -/
+lemma seq_sends_c0_to_ck1 {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
@@ -935,9 +911,9 @@ private lemma seq_sends_c0_to_ck1 {α : Type*} [DecidableEq α]
   -- Goal: (applySeq 1 phase1) ck1 = ck1
   exact h_p1
 
--- Helper for case 1 ≤ j ≤ i: c[j] → c[j-1] via phase1
--- Trace: c[j] →(p4) c[j] →(p3) c[j] →(p2) c[j] →(p1,swap j) x →(p1,< j) c[j-1]
-private lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
+/-- Case 1 ≤ j ≤ i: The sequence sends c[j] to c[j-1] via phase 1.
+    Trace: c[j] →(p1,swap j) x →(p1,swaps < j) c[j-1] -/
+lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
@@ -1205,9 +1181,9 @@ private lemma seq_sends_cj_small {α : Type*} [DecidableEq α]
   -- Goal: (applySeq 1 phase1) cj = cj1
   exact h_p1
 
--- Helper for case j = i+1: c[i+1] → c[i] via phase3 and phase1
--- Trace: c[i+1] →(p4) c[i+1] →(p3) x →(p2) x →(p1) c[i]
-private lemma seq_sends_ci1_to_ci {α : Type*} [DecidableEq α]
+/-- Case j = i+1: The sequence sends c[i+1] to c[i] via phase 3 and phase 1.
+    Trace: c[i+1] →(p3) x →(p1) c[i] -/
+lemma seq_sends_ci1_to_ci {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
@@ -1347,9 +1323,9 @@ private lemma seq_sends_ci1_to_ci {α : Type*} [DecidableEq α]
   simp only [Perm.mul_apply, Perm.one_apply]
   exact h_p1
 
--- Helper for case i+1 < j < k: c[j] → c[j-1] via phase2
--- Trace: c[j] →(p4) c[j] →(p3) c[j] →(p2,swap j) y →(p2,< j) c[j-1] →(p1) c[j-1]
-private lemma seq_sends_cj_large {α : Type*} [DecidableEq α]
+/-- Case i+1 < j < k: The sequence sends c[j] to c[j-1] via phase 2.
+    Trace: c[j] →(p2,swap j) y →(p2,swaps < j) c[j-1] -/
+lemma seq_sends_cj_large {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
@@ -1628,7 +1604,7 @@ private lemma seq_sends_cj_large {α : Type*} [DecidableEq α]
     - 1 ≤ j ≤ i: c[j] →(p1,swap j) x →(p1,< j) c[j-1]
     - j = i+1: c[i+1] →(p3) x →(p1) c[i]
     - i+1 < j < k: c[j] →(p2,swap j) y →(p2,< j) c[j-1] -/
-private lemma seq_sends_cj_to_prev {α : Type*} [DecidableEq α]
+lemma seq_sends_cj_to_prev {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
     (hcycle_len : cycle.length ≥ 2)
@@ -1693,7 +1669,7 @@ private lemma seq_sends_cj_to_prev {α : Type*} [DecidableEq α]
         rw [this, Nat.add_mod_right]
         exact Nat.mod_eq_of_lt (by omega)
 
-/-- Helper: After applying keeler swaps, cycle elements are fixed.
+/-- After applying keeler swaps, cycle elements are fixed.
 
     This is the most complex case. For a cycle element c[j]:
     - σ sends c[j] → c[(j+1) mod k]
@@ -1755,7 +1731,7 @@ lemma keeler_cycle_inverts_at_cycle {α : Type*} [DecidableEq α]
     rw [h1, Nat.sub_add_cancel hj_pos]
     exact Nat.mod_eq_of_lt hj_lt'
 
-/-- Helper: After applying keeler swaps, elements outside {x, y} ∪ cycle are fixed. -/
+/-- After applying keeler swaps, elements outside {x, y} ∪ cycle are fixed. -/
 lemma keeler_cycle_inverts_at_other {α : Type*} [DecidableEq α]
     (cycle : List α) (i : Nat) (x y : α)
     (hcycle_nonempty : cycle ≠ [])
@@ -1842,7 +1818,7 @@ theorem keeler_cycle_inverts {α : Type*} [DecidableEq α]
     exact keeler_cycle_inverts_at_other cycle i x y hcycle_nonempty hcycle_len hi_valid
           hx_notin hy_notin hxy hcycle_nodup a hax hay hac
 
-/-- Helper: Sym2 pairs with a fixed first element are distinct if the second elements differ -/
+/-- Sym2 pairs with a fixed first element are distinct if the second elements differ -/
 lemma sym2_pair_inj_right {α : Type*} (a : α) (b c : α) : s(a, b) = s(a, c) → b = c := by
   intro h
   rw [Sym2.eq_iff] at h
@@ -2182,14 +2158,6 @@ noncomputable def decomposePerm {α : Type*} [DecidableEq α] [Fintype α]
   ) ([], ∅)
   cycles.reverse
 
--- Note: Custom orbitList lemmas removed - using Mathlib's Equiv.Perm.toList instead
--- Key Mathlib lemmas available:
--- * Equiv.Perm.nodup_toList
--- * Equiv.Perm.getElem_toList : (p.toList x)[n] = (p ^ n) x
--- * Equiv.Perm.length_toList : (p.toList x).length = (p.cycleOf x).support.card
--- * Equiv.Perm.mem_toList_iff : y ∈ p.toList x ↔ p.SameCycle x y ∧ x ∈ p.support
--- * Equiv.Perm.formPerm_toList : (f.toList x).formPerm = f.cycleOf x
-
 /-- Elements of toList are in the support of σ. -/
 lemma toList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (start : α) (b : α) (hb : b ∈ σ.toList start) : b ∈ σ.support := by
@@ -2207,11 +2175,11 @@ lemma toList_eq_of_sameCycle {α : Type*} [DecidableEq α] [Fintype α]
   · intro ⟨hca, _⟩; exact ⟨hsc.symm.trans hca, hb⟩
   · intro ⟨hcb, _⟩; exact ⟨hsc.trans hcb, ha⟩
 
-/-- Helper: foldl invariant for decomposePerm.
+/-- foldl invariant for decomposePerm.
 
     After processing elements, the accumulated cycles satisfy all required properties.
     The key insight is that `seen` is a superset of cycle elements, and is closed under orbits. -/
-private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Fintype α]
+lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (elems : List α)
     (init_cycles : List (List α)) (init_seen : Finset α)
     -- Invariant: all cycles have length ≥ 2
@@ -2373,7 +2341,10 @@ theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Per
   · rw [List.pairwise_reverse]
     exact h_pairwise.imp (fun hd => List.disjoint_comm.mp hd)
 
-/-- Construct a CycleDecomposition from a permutation. -/
+/-- Construct a CycleDecomposition from a permutation.
+
+    Uses `decomposePerm` to extract the disjoint cycles of σ, packaged with
+    proofs that all cycles are non-trivial, have no duplicates, and are pairwise disjoint. -/
 noncomputable def toCycleDecomposition {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
     CycleDecomposition α where
   cycles := decomposePerm σ
@@ -2382,18 +2353,8 @@ noncomputable def toCycleDecomposition {α : Type*} [DecidableEq α] [Fintype α
   all_nodup := fun c hc => (decomposePerm_valid σ).2.2.1 c hc
   pairwise_disjoint := (decomposePerm_valid σ).2.2.2
 
--- Deleted orbitList_* lemmas - using Mathlib's toList API instead
--- Key Mathlib lemmas to use:
--- * Equiv.Perm.getElem_toList : (p.toList x)[n] = (p ^ n) x
--- * Equiv.Perm.nodup_toList
--- * Equiv.Perm.length_toList
--- * Equiv.Perm.mem_toList_iff
--- * Equiv.Perm.formPerm_toList
-
--- All orbitList_* lemmas deleted - use Mathlib's toList API directly
-
-/-- Helper: every cycle in the foldl accumulator comes from a toList of a support element. -/
-private lemma decomposePerm_foldl_mem {α : Type*} [DecidableEq α] [Fintype α]
+/-- Every cycle in the foldl accumulator comes from a toList of a support element. -/
+lemma decomposePerm_foldl_mem {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (elems : List α) (helems : ∀ e ∈ elems, e ∈ σ.support)
     (init_cycles : List (List α)) (init_seen : Finset α)
     (hinit : ∀ c ∈ init_cycles, ∃ s ∈ σ.support, c = σ.toList s) :
@@ -2452,11 +2413,11 @@ lemma not_mem_support_not_mem_cycle {α : Type*} [DecidableEq α] [Fintype α]
   exact ha this
 
 /-- The folding function used in cycleDecompToPerm -/
-private def cycleFoldFn {α : Type*} [DecidableEq α] (acc : Perm α) (c : List α) : Perm α :=
+def cycleFoldFn {α : Type*} [DecidableEq α] (acc : Perm α) (c : List α) : Perm α :=
   if c = [] then acc else acc * c.formPerm
 
-/-- Helper: foldl of formPerms with any initial accumulator fixes elements not in any cycle. -/
-private lemma foldl_cycleFoldFn_apply_not_mem_aux {α : Type*} [DecidableEq α]
+/-- foldl of formPerms with any initial accumulator fixes elements not in any cycle. -/
+lemma foldl_cycleFoldFn_apply_not_mem_aux {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (init : Perm α) (a : α)
     (ha : ∀ c ∈ cycles, a ∉ c) (hne : ∀ c ∈ cycles, c ≠ []) :
     (cycles.foldl cycleFoldFn init) a = init a := by
@@ -2472,9 +2433,9 @@ private lemma foldl_cycleFoldFn_apply_not_mem_aux {α : Type*} [DecidableEq α]
     rw [ih (init * c.formPerm) ha_rest hrest_ne, Perm.mul_apply,
         List.formPerm_apply_of_notMem ha_c]
 
-/-- Helper: foldl of formPerms fixes elements not in any cycle.
+/-- foldl of formPerms fixes elements not in any cycle.
     The cycles must be nonempty for the multiplication to happen. -/
-private lemma foldl_cycleFoldFn_apply_not_mem {α : Type*} [DecidableEq α]
+lemma foldl_cycleFoldFn_apply_not_mem {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (a : α)
     (ha : ∀ c ∈ cycles, a ∉ c) (hne : ∀ c ∈ cycles, c ≠ []) :
     (cycles.foldl cycleFoldFn 1) a = a := by
@@ -2482,7 +2443,7 @@ private lemma foldl_cycleFoldFn_apply_not_mem {α : Type*} [DecidableEq α]
   simp only [Perm.one_apply]
 
 /-- The match-based foldl equals the if-based foldl -/
-private lemma cycleDecompToPerm_eq_foldl_cycleFoldFn {α : Type*} [DecidableEq α] [Fintype α]
+lemma cycleDecompToPerm_eq_foldl_cycleFoldFn {α : Type*} [DecidableEq α] [Fintype α]
     (cd : CycleDecomposition α) :
     cycleDecompToPerm cd = cd.cycles.foldl cycleFoldFn 1 := by
   simp only [cycleDecompToPerm]
@@ -2493,7 +2454,7 @@ private lemma cycleDecompToPerm_eq_foldl_cycleFoldFn {α : Type*} [DecidableEq �
   | nil => simp
   | cons hd tl => simp
 
-/-- Helper: For elements not in support, both σ and the cycle product fix them. -/
+/-- For elements not in support, both σ and the cycle product fix them. -/
 lemma cycleDecompToPerm_apply_not_support {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a : α) (ha : a ∉ σ.support) :
     cycleDecompToPerm (toCycleDecomposition σ) a = a := by
@@ -2504,7 +2465,7 @@ lemma cycleDecompToPerm_apply_not_support {α : Type*} [DecidableEq α] [Fintype
   have hall_nonempty : ∀ c ∈ decomposePerm σ, c ≠ [] := (decomposePerm_valid σ).1
   exact foldl_cycleFoldFn_apply_not_mem (decomposePerm σ) a ha_notin hall_nonempty
 
-/-- Helper: Every element in support appears in some cycle of decomposePerm.
+/-- Every element in support appears in some cycle of decomposePerm.
     Proof by tracking an invariant through the foldl: elements in `seen` are in some cycle. -/
 lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a : α) (ha : a ∈ σ.support) :
@@ -2591,7 +2552,7 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
         exact Equiv.Perm.two_le_card_support_cycleOf_iff.mpr hne
       omega
 
-/-- Helper: formPerm of an orbit acts like σ on elements of the orbit. -/
+/-- formPerm of an orbit acts like σ on elements of the orbit. -/
 lemma formPerm_orbit_eq_sigma {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (start : α) (_hstart : start ∈ σ.support)
     (a : α) (ha : a ∈ σ.toList start) :
@@ -2602,8 +2563,8 @@ lemma formPerm_orbit_eq_sigma {α : Type*} [DecidableEq α] [Fintype α]
   rw [Equiv.Perm.mem_toList_iff] at ha
   exact ha.1.cycleOf_apply
 
-/-- Helper: foldl with formPerms where exactly one cycle contains a. -/
-private lemma foldl_cycleFoldFn_apply_unique_mem {α : Type*} [DecidableEq α]
+/-- foldl with formPerms where exactly one cycle contains a. -/
+lemma foldl_cycleFoldFn_apply_unique_mem {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (init : Perm α) (a : α)
     (hne : ∀ c ∈ cycles, c ≠ [])
     (hnodup : ∀ c ∈ cycles, c.Nodup)
@@ -2644,7 +2605,7 @@ private lemma foldl_cycleFoldFn_apply_unique_mem {α : Type*} [DecidableEq α]
       simp only [Perm.mul_apply]
       rw [List.formPerm_apply_of_notMem hfa_not_c]
 
-/-- Helper: For elements in support, exactly one cycle contains them and acts correctly. -/
+/-- For elements in support, exactly one cycle contains them and acts correctly. -/
 lemma cycleDecompToPerm_apply_support {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a : α) (ha : a ∈ σ.support) :
     cycleDecompToPerm (toCycleDecomposition σ) a = σ a := by
@@ -2671,7 +2632,10 @@ lemma cycleDecompToPerm_apply_support {α : Type*} [DecidableEq α] [Fintype α]
   rw [hc₀_eq] at ha_c₀ ⊢
   exact formPerm_orbit_eq_sigma σ s hs a ha_c₀
 
-/-- Theorem: decomposing a permutation and converting back gives the original. -/
+/-- Theorem: decomposing a permutation and converting back gives the original.
+
+    This establishes that `toCycleDecomposition` followed by `cycleDecompToPerm`
+    is the identity, i.e., `cycleDecompToPerm (toCycleDecomposition σ) = σ`. -/
 theorem decompose_roundtrip {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
     cycleDecompToPerm (toCycleDecomposition σ) = σ := by
   ext a
@@ -2852,7 +2816,7 @@ lemma apply_cycle_swaps_product {α : Type*} [DecidableEq α]
       have hrest_a_ne_y : σrest a ≠ y := fun h => hay (σrest.injective (h.trans hrest_y.symm))
       rw [swap_apply_of_ne_of_ne hax hay, swap_apply_of_ne_of_ne hrest_a_ne_x hrest_a_ne_y]
 
-/-- Helper: (swap x y)^2 = 1 -/
+/-- (swap x y)^2 = 1 -/
 lemma swap_sq_eq_one {α : Type*} [DecidableEq α] (x y : α) : swap x y * swap x y = 1 := by
   ext a
   simp only [Perm.mul_apply, Perm.one_apply]
@@ -2862,7 +2826,7 @@ lemma swap_sq_eq_one {α : Type*} [DecidableEq α] (x y : α) : swap x y * swap 
     · rw [hay, swap_apply_right, swap_apply_left]
     · rw [swap_apply_of_ne_of_ne hax hay, swap_apply_of_ne_of_ne hax hay]
 
-/-- Helper: foldl product of cycle permutations fixes elements not in any cycle.
+/-- foldl product of cycle permutations fixes elements not in any cycle.
     More general version with arbitrary starting permutation. -/
 lemma cycles_foldl_fixes_outside_gen {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (init : Perm α) (a : α)
@@ -2885,7 +2849,7 @@ lemma cycles_foldl_fixes_outside_gen {α : Type*} [DecidableEq α]
         simp only [Perm.mul_apply, hfix, hinit]
       exact ih (init * (hd :: tl).formPerm) ha_rest hinit'
 
-/-- Helper: foldl product of cycle permutations fixes elements not in any cycle. -/
+/-- foldl product of cycle permutations fixes elements not in any cycle. -/
 lemma cycles_foldl_fixes_outside {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (a : α) (ha : ∀ c ∈ cycles, a ∉ c) :
     let σ := cycles.foldl (fun acc c =>
@@ -2893,7 +2857,7 @@ lemma cycles_foldl_fixes_outside {α : Type*} [DecidableEq α]
     σ a = a :=
   cycles_foldl_fixes_outside_gen cycles 1 a ha rfl
 
-/-- Helper: foldl with initial value τ equals τ * foldl starting from 1,
+/-- foldl with initial value τ equals τ * foldl starting from 1,
     when all cycles are nonempty. -/
 lemma cycles_foldl_init_mul {α : Type*} [DecidableEq α]
     (cycles : List (List α)) (τ : Perm α) (hall_nonempty : ∀ c ∈ cycles, c ≠ []) :
@@ -2913,7 +2877,7 @@ lemma cycles_foldl_init_mul {α : Type*} [DecidableEq α]
     rw [ih (1 * (hd :: tl).formPerm) hrest_nonempty]
     simp only [one_mul, mul_assoc]
 
-/-- Helper: (swap x y)^n = 1 when n is even -/
+/-- (swap x y)^n = 1 when n is even -/
 lemma swap_pow_even {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n % 2 = 0) :
     (swap x y) ^ n = 1 := by
   obtain ⟨k, hk⟩ := Nat.even_iff.mpr hn
@@ -2930,7 +2894,7 @@ lemma swap_pow_even {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n %
       _ = swap x y * swap x y := by rw [pow_two]
       _ = 1 := swap_sq_eq_one x y
 
-/-- Helper: (swap x y)^n = swap x y when n is odd -/
+/-- (swap x y)^n = swap x y when n is odd -/
 lemma swap_pow_odd {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n % 2 = 1) :
     (swap x y) ^ n = swap x y := by
   obtain ⟨k, hk⟩ := Nat.odd_iff.mpr hn
@@ -3061,15 +3025,8 @@ lemma keeler_cycles_give_swap_pow {α : Type*} [DecidableEq α] [Fintype α]
         (hrest_nodup cycle (List.get_mem rest ⟨i, hi⟩))
       with hswaps_rest_def
     -- Key step: swaps = swaps_c ++ swaps_rest
-    -- This is proved by showing flatMap over finRange (n.succ) decomposes
-    -- The proof requires showing:
-    -- 1. finRange (n.succ) = ⟨0,_⟩ :: (finRange n).map Fin.succ  (by finRange_succ_eq_map)
-    -- 2. flatMap f (x :: xs) = f x ++ flatMap f xs  (by flatMap_cons)
-    -- 3. (c :: rest).get ⟨0,_⟩ = c, (c :: rest).get (Fin.succ i) = rest.get i
-    -- 4. (sp0 :: rest_sp).get ⟨0,_⟩ = sp0, (sp0 :: rest_sp).get (Fin.succ i) = rest_sp.get i
-    -- Due to dependent type issues with Fin, we admit this technical lemma
+    -- Proved by decomposing finRange over the cons structure
     have hswaps_decomp : swaps = swaps_c ++ swaps_rest := by
-      -- We prove this by converting to a form that avoids dependent type issues
       simp only [swaps, hswaps_c_def, hswaps_rest_def]
       -- Unfold finRange for the cons case
       have h1 : List.finRange (c :: rest).length =
@@ -3104,22 +3061,19 @@ lemma keeler_cycles_give_swap_pow {α : Type*} [DecidableEq α] [Fintype α]
 
 /-- Theorem: keelerFullSwaps restores the permutation to identity.
 
-    **Proof sketch** (not yet formalized):
+    **Proof structure**:
     1. cycleDecompToPerm cd = c₁.formPerm * c₂.formPerm * ... * cₙ.formPerm
-    2. keelerFullSwaps generates swaps₁ ++ swaps₂ ++ ... ++ swapsₙ (+ maybe s(x,y))
-    3. Using apply_cycle_swaps_product: applying swapsᵢ to (cᵢ.formPerm * rest)
+    2. keelerFullSwaps generates swaps₁ ++ swaps₂ ++ ... ++ swapsₙ (+ s(x,y) if n odd)
+    3. Using `apply_cycle_swaps_product`: applying swapsᵢ to (cᵢ.formPerm * rest)
        gives (swap x y * rest)
-    4. Since swap x y commutes with all cycle permutations (swap_commutes_with_cycle),
-       after processing k cycles we have (swap x y)^k * (remaining cycles)
-    5. After all n cycles: (swap x y)^n
-    6. If n is even: (swap x y)^n = 1 (done)
-       If n is odd: (swap x y)^n = swap x y, then we apply one more s(x,y) to get 1
+    4. By `keeler_cycles_give_swap_pow`, after all n cycles: (swap x y)^n
+    5. If n is even: (swap x y)^n = 1 (done)
+       If n is odd: (swap x y)^n = swap x y, apply final s(x,y) to get 1
 
-    Key lemmas needed:
-    - apply_cycle_swaps_product (✓ proved)
-    - swap_commutes_with_cycle (✓ proved)
-    - swap_sq_eq_one (✓ proved)
-    - Induction relating flatMap structure to foldl structure -/
+    Key lemmas:
+    - `apply_cycle_swaps_product`: single cycle composition result
+    - `swap_commutes_with_cycle`: disjoint cycles commute with swap
+    - `keeler_cycles_give_swap_pow`: main induction on cycle list -/
 theorem keeler_full_restores {α : Type*} [DecidableEq α] [Fintype α]
     (cd : CycleDecomposition α)
     (splitPoints : List Nat)
