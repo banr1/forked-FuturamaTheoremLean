@@ -2,6 +2,12 @@
 
 Formalization of the **Futurama Theorem** (Keeler's Theorem) in Lean 4 with Mathlib.
 
+## The Theorem
+
+Any permutation σ can be restored to the identity using a sequence of **distinct transpositions**, where each transposition involves at least one of two fresh helper elements x, y.
+
+Created by Ken Keeler (PhD in applied mathematics) for the Futurama episode "The Prisoner of Benda" (Season 6, Episode 10).
+
 ## Build
 
 ```bash
@@ -10,9 +16,15 @@ lake build
 
 ## Structure
 
-- `PBenda/KeelerAlgorithm.lean` — Core algorithm and proofs
-- `PBenda/FuturamaTest.lean` — Literate example
-- `docs/FuturamaProof.md` — Reference proof
-- `PROOF_PLAN.md` — Proof status
+- `PBenda/KeelerAlgorithm.lean` — Core algorithm and main theorem (fully proven)
+- `PBenda/OptimalityTheorems.lean` — Transposition count bounds (stubs)
+- `PBenda/FuturamaTest.lean` — Literate example with Futurama characters
+- `PBenda/KeelerAlgorithmTest.lean` — Property-based tests
+- `PBenda/README.md` — Complete documentation of all definitions and proofs
 
-See `CLAUDE.md` for detailed documentation.
+See `CLAUDE.md` for detailed project documentation.
+
+## References
+
+- [Futurama Theorem - Infosphere](https://theinfosphere.org/Futurama_theorem)
+- Evans, Huang, Nguyen, "Keeler's Theorem and Products of Distinct Transpositions", American Mathematical Monthly 121 (2014). [arXiv:1204.6086](https://arxiv.org/abs/1204.6086)

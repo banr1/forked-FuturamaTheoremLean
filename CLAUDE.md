@@ -27,12 +27,11 @@ No matter how many mind swaps have occurred among a group of people, **all minds
 p-benda/
 ├── PBenda.lean              # Main module file (imports)
 ├── PBenda/
-│   ├── KeelerAlgorithm.lean # Core algorithm and proofs (~1500 lines)
+│   ├── KeelerAlgorithm.lean # Core algorithm and proofs (~3400 lines)
+│   ├── OptimalityTheorems.lean # Transposition count bounds (stubs)
 │   ├── FuturamaTest.lean    # Literate example with Futurama characters
-│   └── KeelerAlgorithmTest.lean  # Property-based tests (Plausible)
-├── docs/
-│   └── FuturamaProof.md     # Detailed pen-and-paper proof (reference)
-├── PROOF_PLAN.md            # Current proof status and strategy
+│   ├── KeelerAlgorithmTest.lean  # Property-based tests (Plausible)
+│   └── README.md            # Documentation of all definitions and proofs
 ├── lakefile.toml            # Build configuration
 └── lean-toolchain           # Lean version
 ```
@@ -49,7 +48,7 @@ p-benda/
 
 - **`PBenda/FuturamaTest.lean`** - A literate Lean file demonstrating the algorithm on the actual character swaps from the episode
 
-- **`docs/FuturamaProof.md`** - Reference document with complete pen-and-paper proof structure
+- **`PBenda/README.md`** - Complete documentation of all definitions and proofs
 
 ## Build Configuration
 
@@ -129,7 +128,7 @@ The main theorem `keeler_theorem` proves existence of a valid transposition sequ
 
 ### Proof Status
 
-See `PROOF_PLAN.md` for detailed proof status, including which lemmas are complete and which have `sorry`.
+The main theorem `keeler_theorem` and all supporting lemmas in `KeelerAlgorithm.lean` are **fully proven** (no `sorry`). Only the optimality bounds in `OptimalityTheorems.lean` remain as stubs.
 
 ## Conventions
 
