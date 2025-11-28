@@ -2156,22 +2156,6 @@ def cycleDecompToPerm {α : Type*} [DecidableEq α] [Fintype α]
 
 /-! ### Constructing Cycle Decompositions from Permutations -/
 
-/-- Compute the orbit of an element under a permutation as a list.
-
-    Starting from `start`, repeatedly apply σ until we return to `start`.
-    Returns `[start, σ(start), σ²(start), ...]` stopping before the cycle repeats.
-
-    The `fuel` parameter bounds the iteration (use type cardinality for Fintype). -/
-def orbitList {α : Type*} [DecidableEq α] (σ : Perm α) (start : α) (fuel : ℕ) : List α :=
-  go fuel start []
-where
-  go : ℕ → α → List α → List α
-  | 0, _, acc => acc.reverse
-  | fuel + 1, current, acc =>
-    let next := σ current
-    if next = start then (current :: acc).reverse
-    else go fuel next (current :: acc)
-
 /-- Decompose a permutation into disjoint cycles.
 
     Given a permutation σ on a finite type, returns a list of cycles where:
@@ -2186,201 +2170,42 @@ where
 noncomputable def decomposePerm {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) : List (List α) :=
   let support := σ.support.toList
-  let n := Fintype.card α
   -- Process support elements, collecting cycles and tracking seen elements
   let (cycles, _) := support.foldl (fun (acc : List (List α) × Finset α) elem =>
     let (cycles, seen) := acc
     if elem ∈ seen then (cycles, seen)
     else
-      let orbit := orbitList σ elem n
+      let orbit := σ.toList elem
       let newSeen := seen ∪ orbit.toFinset
       if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
       else (cycles, newSeen)
   ) ([], ∅)
   cycles.reverse
 
-/-- Elements in the accumulator are preserved in the go result. -/
-private lemma orbitList_go_mem_of_mem_acc {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
-    (a : α) (ha : a ∈ acc) :
-    a ∈ orbitList.go σ start fuel current acc := by
-  induction fuel generalizing current acc with
-  | zero => simp only [orbitList.go, List.mem_reverse]; exact ha
-  | succ n ih =>
-    simp only [orbitList.go]
-    split_ifs with heq
-    · simp only [List.mem_reverse, List.mem_cons]; right; exact ha
-    · apply ih; simp only [List.mem_cons]; right; exact ha
+-- Note: Custom orbitList lemmas removed - using Mathlib's Equiv.Perm.toList instead
+-- Key Mathlib lemmas available:
+-- * Equiv.Perm.nodup_toList
+-- * Equiv.Perm.getElem_toList : (p.toList x)[n] = (p ^ n) x
+-- * Equiv.Perm.length_toList : (p.toList x).length = (p.cycleOf x).support.card
+-- * Equiv.Perm.mem_toList_iff : y ∈ p.toList x ↔ p.SameCycle x y ∧ x ∈ p.support
+-- * Equiv.Perm.formPerm_toList : (f.toList x).formPerm = f.cycleOf x
 
-/-- The current element is in the result (when fuel > 0). -/
-private lemma orbitList_go_mem_current {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
-    (hfuel : fuel > 0) :
-    current ∈ orbitList.go σ start fuel current acc := by
-  cases fuel with
-  | zero => omega
-  | succ n =>
-    simp only [orbitList.go]
-    split_ifs with heq
-    · simp only [List.mem_reverse]; exact List.mem_cons_self
-    · apply orbitList_go_mem_of_mem_acc; exact List.mem_cons_self
+/-- Elements of toList are in the support of σ. -/
+lemma toList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (start : α) (b : α) (hb : b ∈ σ.toList start) : b ∈ σ.support := by
+  rw [Equiv.Perm.mem_toList_iff] at hb
+  exact hb.1.mem_support_iff.mp hb.2
 
-/-- Helper: The go function maintains nodup property.
-
-    Key invariants track that acc is a contiguous segment of the orbit from start,
-    and current is the next element to add. -/
-private lemma orbitList_go_nodup {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
-    (hacc_nodup : acc.Nodup)
-    (hcurrent_notin : current ∉ acc)
-    (hinit : acc = [] → current = start)
-    (hinv : acc = [] ∨ σ.symm current ∈ acc)
-    (hback : ∀ e ∈ acc, e ≠ start → σ.symm e ∈ acc) :
-    (orbitList.go σ start fuel current acc).Nodup := by
-  induction fuel generalizing current acc with
-  | zero =>
-    simp only [orbitList.go]
-    exact List.nodup_reverse.mpr hacc_nodup
-  | succ n ih =>
-    simp only [orbitList.go]
-    split_ifs with heq
-    · -- Cycle complete: return (current :: acc).reverse
-      rw [List.nodup_reverse]
-      exact List.nodup_cons.mpr ⟨hcurrent_notin, hacc_nodup⟩
-    · -- Continue: need to show σ current ∉ (current :: acc)
-      apply ih
-      · exact List.nodup_cons.mpr ⟨hcurrent_notin, hacc_nodup⟩
-      · simp only [List.mem_cons, not_or]
-        constructor
-        · -- σ current ≠ current: fixed points contradict orbit structure
-          intro heq_curr
-          rcases hinv with hacc_empty | hinv_mem
-          · -- If acc = [], current = start, but σ start = start contradicts heq
-            have hcurr_start := hinit hacc_empty
-            rw [hcurr_start] at heq_curr heq
-            exact heq heq_curr
-          · -- If σ current = current, then σ.symm current = current ∈ acc
-            have hsymm : σ.symm current = current := by
-              have h := congr_arg σ.symm heq_curr
-              simp only [Equiv.symm_apply_apply] at h
-              exact h.symm
-            rw [hsymm] at hinv_mem
-            exact hcurrent_notin hinv_mem
-        · -- σ current ∉ acc: by backward closure, σ current ∈ acc implies current ∈ acc
-          intro hin_acc
-          rcases hinv with hacc_empty | _
-          · rw [hacc_empty] at hin_acc; exact List.not_mem_nil hin_acc
-          · have hcurr_in := hback (σ current) hin_acc heq
-            simp only [Equiv.symm_apply_apply] at hcurr_in
-            exact hcurrent_notin hcurr_in
-      · intro hcons_empty; exact (List.cons_ne_nil current acc hcons_empty).elim
-      · right; simp only [Equiv.symm_apply_apply]; exact List.mem_cons_self
-      · intro e he hne
-        simp only [List.mem_cons] at he ⊢
-        rcases he with rfl | he_acc
-        · rcases hinv with hacc_empty | hinv_mem
-          · exact (hne (hinit hacc_empty)).elim
-          · right; exact hinv_mem
-        · right; exact hback e he_acc hne
-
-/-- orbitList produces a list without duplicates.
-
-    Proof: Each element in the orbit is σ^k(start) for distinct k values.
-    Since σ is a bijection, these are all distinct until we cycle back to start. -/
-lemma orbitList_nodup {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) :
-    (orbitList σ start fuel).Nodup := by
-  simp only [orbitList]
-  apply orbitList_go_nodup
-  · exact List.nodup_nil
-  · exact List.not_mem_nil
-  · intro _; rfl
-  · left; rfl
-  · intro e he; exact (List.not_mem_nil he).elim
-
-/-- The start element is always in its orbit (when fuel > 0). -/
-lemma start_mem_orbitList {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) (hfuel : fuel > 0) :
-    start ∈ orbitList σ start fuel := by
-  simp only [orbitList]
-  exact orbitList_go_mem_current σ start fuel start [] hfuel
-
-/-- Helper: If c is in the orbit starting from start, c is reachable by σ applications.
-    More precisely, if c ∈ orbitList σ start fuel, then c = σ^k(start) for some k. -/
-private lemma orbitList_go_exists_pow {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ) (current : α) (acc : List α)
-    (k : ℕ) (hcurr : current = (σ ^ k) start)
-    (hacc : ∀ a ∈ acc, ∃ j < k, a = (σ ^ j) start) :
-    ∀ c ∈ orbitList.go σ start fuel current acc, ∃ m, c = (σ ^ m) start := by
-  induction fuel generalizing current acc k with
-  | zero =>
-    simp only [orbitList.go, List.mem_reverse]
-    intro c hc
-    obtain ⟨j, _, hj⟩ := hacc c hc
-    exact ⟨j, hj⟩
-  | succ n ih =>
-    simp only [orbitList.go]
-    split_ifs with heq
-    · -- Cycle complete
-      intro c hc
-      simp only [List.mem_reverse, List.mem_cons] at hc
-      rcases hc with rfl | hc_acc
-      · exact ⟨k, hcurr⟩
-      · obtain ⟨j, _, hj⟩ := hacc c hc_acc
-        exact ⟨j, hj⟩
-    · -- Continue
-      apply ih (σ current) (current :: acc) (k + 1)
-      · rw [pow_succ', Perm.mul_apply, hcurr]
-      · intro a ha
-        simp only [List.mem_cons] at ha
-        rcases ha with rfl | ha_acc
-        · exact ⟨k, Nat.lt_succ_self k, hcurr⟩
-        · obtain ⟨j, hj_lt, hj⟩ := hacc a ha_acc
-          exact ⟨j, Nat.lt_succ_of_lt hj_lt, hj⟩
-
-/-- Every element in an orbit is a power of σ applied to the start. -/
-lemma orbitList_exists_pow {α : Type*} [DecidableEq α]
-    (σ : Perm α) (start : α) (fuel : ℕ)
-    (c : α) (hc : c ∈ orbitList σ start fuel) :
-    ∃ k, c = (σ ^ k) start := by
-  simp only [orbitList] at hc
-  have h := orbitList_go_exists_pow σ start fuel start [] 0
-    (by simp) (fun a ha => (List.not_mem_nil ha).elim)
-  exact h c hc
-
-/-- If two orbits share an element, they have the same elements.
-    This follows from the fact that orbits are equivalence classes under the
-    relation "reachable by repeated application of σ". -/
-lemma orbitList_eq_of_mem {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (a b : α) (fuel : ℕ)
-    (hab : a ∈ orbitList σ b fuel) :
-    (orbitList σ a fuel).toFinset = (orbitList σ b fuel).toFinset := by
-  -- This is a fundamental property of orbits
-  -- If a ∈ orbit(b), then orbit(a) = orbit(b) as sets
-  -- Strategy: Use MulAction.orbit_eq_iff from Mathlib
-  -- First connect our orbitList to MulAction.orbit
+/-- If two toList orbits share a SameCycle element, they have the same elements as sets. -/
+lemma toList_eq_of_sameCycle {α : Type*} [DecidableEq α] [Fintype α]
+    (σ : Perm α) (a b : α) (ha : a ∈ σ.support)
+    (hsc : σ.SameCycle a b) : (σ.toList a).toFinset = (σ.toList b).toFinset := by
+  have hb : b ∈ σ.support := (Equiv.Perm.SameCycle.mem_support_iff hsc).mp ha
   ext c
-  simp only [List.mem_toFinset]
+  simp only [List.mem_toFinset, Equiv.Perm.mem_toList_iff]
   constructor
-  · -- c ∈ orbitList σ a fuel → c ∈ orbitList σ b fuel
-    intro hc
-    -- c = σ^m(a) for some m, and a = σ^k(b) for some k
-    -- So c = σ^(m+k)(b), which is in the orbit of b
-    obtain ⟨m, hm⟩ := orbitList_exists_pow σ a fuel c hc
-    obtain ⟨k, hk⟩ := orbitList_exists_pow σ b fuel a hab
-    -- c = σ^(m+k)(b), need to show this is in orbitList σ b fuel
-    -- This requires that all powers of σ on b are in the orbit list
-    -- For now, we use sorry - needs more orbit structure lemmas
-    sorry
-  · -- c ∈ orbitList σ b fuel → c ∈ orbitList σ a fuel
-    intro hc
-    -- Similar reasoning: c = σ^m(b), a = σ^k(b)
-    -- So c = σ^(m-k)(a) mod cycle length
-    obtain ⟨m, hm⟩ := orbitList_exists_pow σ b fuel c hc
-    obtain ⟨k, hk⟩ := orbitList_exists_pow σ b fuel a hab
-    -- c = σ^m(b) = σ^(m-k)(a) (mod cycle length)
-    -- Need to show c ∈ orbitList σ a fuel
-    sorry
+  · intro ⟨hca, _⟩; exact ⟨hsc.symm.trans hca, hb⟩
+  · intro ⟨hcb, _⟩; exact ⟨hsc.trans hcb, ha⟩
 
 /-- Helper: foldl invariant for decomposePerm.
 
@@ -2397,13 +2222,13 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
     (hinit_pairwise : init_cycles.Pairwise List.Disjoint)
     -- Invariant: cycle elements are in seen
     (hinit_cycles_in_seen : ∀ c ∈ init_cycles, ∀ a ∈ c, a ∈ init_seen)
-    -- Invariant: seen is closed under orbits (if a ∈ seen, then orbit(a) ⊆ seen)
-    (hinit_seen_closed : ∀ a ∈ init_seen, (orbitList σ a (Fintype.card α)).toFinset ⊆ init_seen) :
+    -- Invariant: seen is closed under orbits (if a ∈ seen ∩ support, then orbit(a) ⊆ seen)
+    (hinit_seen_closed : ∀ a ∈ init_seen, a ∈ σ.support → (σ.toList a).toFinset ⊆ init_seen) :
     let (cycles, _seen) := elems.foldl (fun (acc : List (List α) × Finset α) elem =>
       let (cycles, seen) := acc
       if elem ∈ seen then (cycles, seen)
       else
-        let orbit := orbitList σ elem (Fintype.card α)
+        let orbit := σ.toList elem
         let newSeen := seen ∪ orbit.toFinset
         if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
         else (cycles, newSeen)
@@ -2431,7 +2256,7 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
       · intro c hc
         simp only [List.mem_cons] at hc
         rcases hc with rfl | hc_old
-        · exact orbitList_nodup σ e (Fintype.card α)
+        · exact Equiv.Perm.nodup_toList σ e
         · exact hinit_nodup c hc_old
       -- pairwise disjoint
       · constructor
@@ -2440,19 +2265,17 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
           -- a is in orbit of e and also in old cycle c
           -- Old cycles are subsets of init_seen
           have ha_in_init : a ∈ init_seen := hinit_cycles_in_seen c hc_old a ha_c
-          -- Since seen is closed under orbits, orbit(a) ⊆ seen
-          have horbit_a_in_seen := hinit_seen_closed a ha_in_init
-          -- orbit(e) = orbit(a) since a ∈ orbit(e)
-          have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit
-          -- e ∈ orbit(e)
-          have he_orbit : e ∈ orbitList σ e (Fintype.card α) := by
-            apply start_mem_orbitList
-            exact Fintype.card_pos_iff.mpr ⟨e⟩
-          -- e ∈ orbit(a) (since orbit(e) = orbit(a))
-          have he_in_orbit_a : e ∈ (orbitList σ a (Fintype.card α)).toFinset := by
-            rw [horbit_eq]
-            simp only [List.mem_toFinset]
-            exact he_orbit
+          -- a is SameCycle with e (from ha_orbit via mem_toList_iff)
+          rw [Equiv.Perm.mem_toList_iff] at ha_orbit
+          obtain ⟨hsc_ea, he_supp⟩ := ha_orbit
+          -- a is also in support (SameCycle e a and e ∈ support implies a ∈ support)
+          have ha_supp : a ∈ σ.support := (Equiv.Perm.SameCycle.mem_support_iff hsc_ea).mp he_supp
+          -- Since seen is closed under orbits and a ∈ seen, orbit(a) ⊆ seen
+          have horbit_a_in_seen := hinit_seen_closed a ha_in_init ha_supp
+          -- e is in orbit(a) (since a and e are SameCycle)
+          have he_in_orbit_a : e ∈ (σ.toList a).toFinset := by
+            simp only [List.mem_toFinset, Equiv.Perm.mem_toList_iff]
+            exact ⟨hsc_ea.symm, ha_supp⟩
           -- Therefore e ∈ seen
           have he_in_seen : e ∈ init_seen := horbit_a_in_seen he_in_orbit_a
           -- Contradiction with h_seen
@@ -2466,18 +2289,21 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
         · right; exact ha
         · left; exact hinit_cycles_in_seen c hc_old a ha
       -- seen_closed: new seen is closed under orbits
-      · intro a ha_new
+      · intro a ha_new ha_supp
         simp only [Finset.mem_union, List.mem_toFinset] at ha_new
         intro b hb
         simp only [Finset.mem_union, List.mem_toFinset]
         rcases ha_new with ha_old | ha_orbit_e
         · -- a was already in seen, so orbit(a) ⊆ seen ⊆ new_seen
           left
-          exact hinit_seen_closed a ha_old hb
-        · -- a is in orbit(e), so orbit(a) = orbit(e)
-          have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit_e
+          exact hinit_seen_closed a ha_old ha_supp hb
+        · -- a is in orbit(e), so orbit(a) = orbit(e) as sets
+          rw [Equiv.Perm.mem_toList_iff] at ha_orbit_e
+          obtain ⟨hsc_ae, he_supp⟩ := ha_orbit_e
+          -- toList a and toList e have same elements
+          have heq := toList_eq_of_sameCycle σ e a he_supp hsc_ae
           right
-          rw [← List.mem_toFinset, ← horbit_eq]
+          rw [← List.mem_toFinset, heq]
           exact hb
     -- Case 3: e not seen, orbit.length < 2 → don't add, but update seen
     · apply ih
@@ -2492,14 +2318,18 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
       -- seen_closed: same argument as Case 2
       · intro a ha_new
         simp only [Finset.mem_union, List.mem_toFinset] at ha_new
-        intro b hb
+        intro ha_supp hb
         simp only [Finset.mem_union, List.mem_toFinset]
+        intro hhb  -- hhb : hb ∈ σ.toList a
         rcases ha_new with ha_old | ha_orbit_e
-        · left; exact hinit_seen_closed a ha_old hb
-        · have horbit_eq := orbitList_eq_of_mem σ a e (Fintype.card α) ha_orbit_e
+        · left
+          exact hinit_seen_closed a ha_old ha_supp (List.mem_toFinset.mpr hhb)
+        · -- a ∈ σ.toList e and hb ∈ σ.toList a → hb ∈ σ.toList e
           right
-          rw [← List.mem_toFinset, ← horbit_eq]
-          exact hb
+          rw [Equiv.Perm.mem_toList_iff] at ha_orbit_e hhb ⊢
+          obtain ⟨hea, he_supp⟩ := ha_orbit_e
+          obtain ⟨hah, _⟩ := hhb
+          exact ⟨hea.trans hah, he_supp⟩
 
 /-- Theorem: decomposePerm produces a valid cycle decomposition.
 
@@ -2508,7 +2338,7 @@ private lemma decomposePerm_foldl_invariant {α : Type*} [DecidableEq α] [Finty
     Proof sketch:
     1. Non-empty: follows from length ≥ 2
     2. Length ≥ 2: we only include orbits with length ≥ 2 in the filter
-    3. Nodup: orbit elements are distinct (follows from orbitList_nodup)
+    3. Nodup: orbit elements are distinct (follows from Equiv.Perm.nodup_toList)
     4. Pairwise disjoint: tracked via `seen` set; different orbits don't share elements -/
 theorem decomposePerm_valid {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) :
     let cycles := decomposePerm σ
@@ -2552,74 +2382,31 @@ noncomputable def toCycleDecomposition {α : Type*} [DecidableEq α] [Fintype α
   all_nodup := fun c hc => (decomposePerm_valid σ).2.2.1 c hc
   pairwise_disjoint := (decomposePerm_valid σ).2.2.2
 
-/-- Helper: orbitList produces the same list as Mathlib's toList when starting from support. -/
-lemma orbitList_eq_toList {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (start : α) (hstart : start ∈ σ.support) :
-    orbitList σ start (Fintype.card α) = σ.toList start := by
-  -- Both produce [start, σ(start), σ²(start), ...] up to cycle length
-  sorry
+-- Deleted orbitList_* lemmas - using Mathlib's toList API instead
+-- Key Mathlib lemmas to use:
+-- * Equiv.Perm.getElem_toList : (p.toList x)[n] = (p ^ n) x
+-- * Equiv.Perm.nodup_toList
+-- * Equiv.Perm.length_toList
+-- * Equiv.Perm.mem_toList_iff
+-- * Equiv.Perm.formPerm_toList
 
-/-- Helper: formPerm of orbitList equals cycleOf.
-    This is the key lemma connecting our representation to Mathlib's cycle structure. -/
-lemma formPerm_orbitList_eq_cycleOf {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (start : α) (hstart : start ∈ σ.support) :
-    (orbitList σ start (Fintype.card α)).formPerm = σ.cycleOf start := by
-  rw [orbitList_eq_toList σ start hstart]
-  exact Equiv.Perm.formPerm_toList σ start
+-- All orbitList_* lemmas deleted - use Mathlib's toList API directly
 
-/-- Helper: elements in the go function's result are in support if current and acc elements are. -/
-private lemma orbitList_go_subset_support {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (start current : α) (acc : List α) (fuel : ℕ)
-    (hcurrent : current ∈ σ.support) (hacc : ∀ a ∈ acc, a ∈ σ.support) :
-    ∀ b ∈ orbitList.go σ start fuel current acc, b ∈ σ.support := by
-  induction fuel generalizing current acc with
-  | zero =>
-    simp only [orbitList.go, List.mem_reverse]
-    exact hacc
-  | succ n ih =>
-    simp only [orbitList.go]
-    split_ifs with heq
-    -- Case: σ current = start, so we return (current :: acc).reverse
-    · simp only [List.mem_reverse, List.mem_cons]
-      intro b hb
-      rcases hb with rfl | hb_acc
-      · exact hcurrent
-      · exact hacc b hb_acc
-    -- Case: continue with σ current
-    · apply ih
-      · exact Equiv.Perm.apply_mem_support.mpr hcurrent
-      · intro a ha
-        simp only [List.mem_cons] at ha
-        rcases ha with rfl | ha_old
-        · exact hcurrent
-        · exact hacc a ha_old
-
-/-- Elements in an orbit under σ are in the support of σ.
-
-    If we start from an element in the support and follow the orbit,
-    all elements we visit are also in the support. -/
-lemma orbitList_subset_support {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (start : α) (hstart : start ∈ σ.support) (fuel : ℕ)
-    (b : α) (hb : b ∈ orbitList σ start fuel) : b ∈ σ.support := by
-  simp only [orbitList] at hb
-  have hacc : ∀ a ∈ ([] : List α), a ∈ σ.support := fun _ h => (List.not_mem_nil h).elim
-  exact orbitList_go_subset_support σ start start [] fuel hstart hacc b hb
-
-/-- Helper: every cycle in the foldl accumulator comes from an orbit of a support element. -/
+/-- Helper: every cycle in the foldl accumulator comes from a toList of a support element. -/
 private lemma decomposePerm_foldl_mem {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (elems : List α) (helems : ∀ e ∈ elems, e ∈ σ.support)
     (init_cycles : List (List α)) (init_seen : Finset α)
-    (hinit : ∀ c ∈ init_cycles, ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α)) :
+    (hinit : ∀ c ∈ init_cycles, ∃ s ∈ σ.support, c = σ.toList s) :
     let (cycles, _) := elems.foldl (fun (acc : List (List α) × Finset α) elem =>
       let (cycles, seen) := acc
       if elem ∈ seen then (cycles, seen)
       else
-        let orbit := orbitList σ elem (Fintype.card α)
+        let orbit := σ.toList elem
         let newSeen := seen ∪ orbit.toFinset
         if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
         else (cycles, newSeen)
     ) (init_cycles, init_seen)
-    ∀ c ∈ cycles, ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α) := by
+    ∀ c ∈ cycles, ∃ s ∈ σ.support, c = σ.toList s := by
   induction elems generalizing init_cycles init_seen with
   | nil => exact hinit
   | cons e es ih =>
@@ -2649,19 +2436,19 @@ private lemma decomposePerm_foldl_mem {α : Type*} [DecidableEq α] [Fintype α]
 lemma not_mem_support_not_mem_cycle {α : Type*} [DecidableEq α] [Fintype α]
     (σ : Perm α) (a : α) (ha : a ∉ σ.support)
     (c : List α) (hc : c ∈ decomposePerm σ) : a ∉ c := by
-  -- Show that c comes from an orbit of a support element
+  -- Show that c comes from a toList of a support element
   simp only [decomposePerm] at hc
-  have hinit : ∀ c ∈ ([] : List (List α)), ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α) :=
+  have hinit : ∀ c ∈ ([] : List (List α)), ∃ s ∈ σ.support, c = σ.toList s :=
     fun _ h => (List.not_mem_nil h).elim
   have hcycles := decomposePerm_foldl_mem σ σ.support.toList
     (fun e he => Finset.mem_toList.mp he) [] ∅ hinit
   simp only [List.mem_reverse] at hc
   obtain ⟨s, hs_supp, hc_eq⟩ := hcycles c hc
-  -- Now c = orbitList σ s n for some s ∈ support
+  -- Now c = σ.toList s for some s ∈ support
   rw [hc_eq]
   intro ha_in_orbit
-  -- But all elements in orbitList are in support
-  have := orbitList_subset_support σ s hs_supp (Fintype.card α) a ha_in_orbit
+  -- But all elements in toList are in support
+  have := toList_subset_support σ s a ha_in_orbit
   exact ha this
 
 /-- The folding function used in cycleDecompToPerm -/
@@ -2724,8 +2511,6 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
     ∃ c ∈ decomposePerm σ, a ∈ c := by
   -- Key invariant: every element in seen appears in some cycle in cycles
   simp only [decomposePerm]
-  -- We'll prove an invariant for the foldl
-  let n := Fintype.card α
   -- Process support elements tracking (cycles, seen)
   suffices h : ∀ elems : List α,
     (∀ e ∈ elems, e ∈ σ.support) →
@@ -2736,7 +2521,7 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
       let (cycles, seen) := acc
       if elem ∈ seen then (cycles, seen)
       else
-        let orbit := orbitList σ elem n
+        let orbit := σ.toList elem
         let newSeen := seen ∪ orbit.toFinset
         if orbit.length ≥ 2 then (orbit :: cycles, newSeen)
         else (cycles, newSeen)
@@ -2744,7 +2529,7 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
     ∃ c ∈ cycles.reverse, a ∈ c by
     have ha_in_list : a ∈ σ.support.toList := Finset.mem_toList.mpr ha
     have hinit : ∀ x ∈ (∅ : Finset α), ∃ c ∈ ([] : List (List α)), x ∈ c :=
-      fun x hx => (Finset.not_mem_empty x hx).elim
+      fun x hx => (Finset.notMem_empty x hx).elim
     exact h σ.support.toList (fun e he => Finset.mem_toList.mp he) [] ∅ hinit (Or.inl ha_in_list)
   -- Prove the invariant by induction on elems
   intro elems helems init_cycles init_seen hinv ha_or
@@ -2779,7 +2564,7 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
           obtain ⟨c, hc_mem, hx_c⟩ := hinv x hx_old
           exact ⟨c, List.mem_cons_of_mem _ hc_mem, hx_c⟩
         · -- x is in the new orbit
-          exact ⟨orbitList σ e n, by simp, hx_orbit⟩
+          exact ⟨σ.toList e, List.mem_cons_self, hx_orbit⟩
       · rcases ha_or with ha_elems | ha_seen
         · simp only [List.mem_cons] at ha_elems
           rcases ha_elems with rfl | ha_es
@@ -2788,79 +2573,34 @@ lemma support_mem_some_cycle {α : Type*} [DecidableEq α] [Fintype α]
             simp only [Finset.mem_union, List.mem_toFinset]
             right
             have he_supp : a ∈ σ.support := helems a (by simp)
-            have hne : σ a ≠ a := Equiv.Perm.mem_support.mp he_supp
-            have hα_nonempty : Nonempty α := ⟨a⟩
-            exact start_mem_orbitList σ a n (Fintype.card_pos)
+            rw [Equiv.Perm.mem_toList_iff]
+            exact ⟨Equiv.Perm.SameCycle.refl σ a, he_supp⟩
           · exact Or.inl ha_es
         · right
           simp only [Finset.mem_union]
           exact Or.inl ha_seen
     · -- e not in seen, orbit.length < 2, cycles unchanged but seen updated
       -- This case is actually impossible for support elements
-      -- since orbit of a support element has length ≥ 2
+      -- since toList of a support element has length ≥ 2
       exfalso
       have he_supp : e ∈ σ.support := helems e (by simp)
       have hne : σ e ≠ e := Equiv.Perm.mem_support.mp he_supp
-      have hα_nonempty : Nonempty α := ⟨e⟩
-      -- The orbit contains e and σ e as distinct elements
-      have he_in : e ∈ orbitList σ e n := start_mem_orbitList σ e n Fintype.card_pos
-      have hse_in : σ e ∈ orbitList σ e n := by
-        simp only [orbitList]
-        -- After first step: current = σ e, acc = [e]
-        cases hn : Fintype.card α with
-        | zero => exact (Nat.not_lt_zero 0 (hn ▸ Fintype.card_pos)).elim
-        | succ m =>
-          -- n = m + 1, so orbitList.go processes at least one step
-          show σ e ∈ orbitList.go σ e n e []
-          simp only [show n = m + 1 from hn]
-          unfold orbitList.go
-          simp only  -- unfold the let binding
-          split_ifs with heq
-          · -- σ e = e, contradiction with hne
-            exact (hne heq).elim
-          · -- Continue: now current = σ e, acc = [e]
-            -- σ e is now the current element, use orbitList_go_mem_current
-            apply orbitList_go_mem_current
-            -- Need m > 0. Since σ e ≠ e, we have at least 2 elements
-            by_contra hm0
-            push_neg at hm0
-            -- m ≤ 0 means m = 0
-            have hm_eq : m = 0 := Nat.le_zero.mp hm0
-            -- m = 0 means Fintype.card α = 1, but we have e and σ e distinct
-            rw [hm_eq] at hn
-            have hcard := Fintype.card_le_one_iff.mp (le_of_eq hn)
-            exact heq (hcard (σ e) e)
-      -- Two distinct elements in a nodup list means length ≥ 2
-      have hlen : (orbitList σ e n).length ≥ 2 := by
-        by_contra hlt
-        push_neg at hlt
-        match hlen_eq : (orbitList σ e n).length with
-        | 0 =>
-          rw [List.length_eq_zero_iff] at hlen_eq
-          rw [hlen_eq] at he_in
-          exact List.not_mem_nil he_in
-        | 1 =>
-          obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp hlen_eq
-          rw [hx] at he_in hse_in
-          simp only [List.mem_singleton] at he_in hse_in
-          -- he_in : e = x, hse_in : σ e = x
-          exact hne (hse_in.trans he_in.symm)
-        | m + 2 => omega
+      -- toList length = cycleOf.support.card ≥ 2 for support elements
+      have hlen : (σ.toList e).length ≥ 2 := by
+        rw [Equiv.Perm.length_toList]
+        exact Equiv.Perm.two_le_card_support_cycleOf_iff.mpr hne
       omega
 
 /-- Helper: formPerm of an orbit acts like σ on elements of the orbit. -/
 lemma formPerm_orbit_eq_sigma {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (start : α) (hstart : start ∈ σ.support)
-    (a : α) (ha : a ∈ orbitList σ start (Fintype.card α)) :
-    (orbitList σ start (Fintype.card α)).formPerm a = σ a := by
-  -- Use formPerm_orbitList_eq_cycleOf and cycleOf_apply_self
-  have h := formPerm_orbitList_eq_cycleOf σ start hstart
-  rw [h]
-  -- a is in the orbit of start, so cycleOf applies σ
-  obtain ⟨k, hk⟩ := orbitList_exists_pow σ start (Fintype.card α) a ha
-  rw [hk]
-  rw [Equiv.Perm.cycleOf_apply_apply_pow_self σ start k]
-  simp only [pow_succ', Perm.mul_apply]
+    (σ : Perm α) (start : α) (_hstart : start ∈ σ.support)
+    (a : α) (ha : a ∈ σ.toList start) :
+    (σ.toList start).formPerm a = σ a := by
+  -- formPerm_toList says (σ.toList start).formPerm = σ.cycleOf start
+  rw [Equiv.Perm.formPerm_toList]
+  -- a ∈ toList start means SameCycle start a, so cycleOf applies σ
+  rw [Equiv.Perm.mem_toList_iff] at ha
+  exact ha.1.cycleOf_apply
 
 /-- Helper: foldl with formPerms where exactly one cycle contains a. -/
 private lemma foldl_cycleFoldFn_apply_unique_mem {α : Type*} [DecidableEq α]
@@ -2920,9 +2660,9 @@ lemma cycleDecompToPerm_apply_support {α : Type*} [DecidableEq α] [Fintype α]
   rw [foldl_cycleFoldFn_apply_unique_mem (decomposePerm σ) 1 a hne hnodup hpairwise
       c₀ hc₀_mem ha_c₀]
   simp only [Perm.one_apply]
-  -- c₀ = orbitList σ s n for some s ∈ support, and c₀.formPerm a = σ a
+  -- c₀ = σ.toList s for some s ∈ support, and c₀.formPerm a = σ a
   simp only [decomposePerm] at hc₀_mem
-  have hinit : ∀ c ∈ ([] : List (List α)), ∃ s ∈ σ.support, c = orbitList σ s (Fintype.card α) :=
+  have hinit : ∀ c ∈ ([] : List (List α)), ∃ s ∈ σ.support, c = σ.toList s :=
     fun _ h => (List.not_mem_nil h).elim
   have hcycles := decomposePerm_foldl_mem σ σ.support.toList
     (fun e he => Finset.mem_toList.mp he) [] ∅ hinit
@@ -3172,42 +2912,6 @@ lemma cycles_foldl_init_mul {α : Type*} [DecidableEq α]
     rw [ih (τ * (hd :: tl).formPerm) hrest_nonempty]
     rw [ih (1 * (hd :: tl).formPerm) hrest_nonempty]
     simp only [one_mul, mul_assoc]
-
-/-- Helper: swap x y commutes with a product of cycles not containing x or y. -/
-lemma swap_commutes_with_cycles {α : Type*} [DecidableEq α]
-    (cycles : List (List α)) (x y : α)
-    (hx : ∀ c ∈ cycles, x ∉ c) (hy : ∀ c ∈ cycles, y ∉ c)
-    (_hnodup : ∀ c ∈ cycles, c.Nodup) :
-    let σ := cycles.foldl (fun acc c =>
-      match c with | [] => acc | _ => acc * c.formPerm) 1
-    swap x y * σ = σ * swap x y := by
-  intro σ
-  have hσx : σ x = x := cycles_foldl_fixes_outside cycles x hx
-  have hσy : σ y = y := cycles_foldl_fixes_outside cycles y hy
-  ext a
-  simp only [Perm.mul_apply]
-  by_cases hax : a = x
-  · -- a = x: swap x y (σ x) = σ (swap x y x) simplifies to y = y
-    simp only [hax, hσx, hσy, swap_apply_left]
-  · by_cases hay : a = y
-    · -- a = y: swap x y (σ y) = σ (swap x y y) simplifies to x = x
-      simp only [hay, hσx, hσy, swap_apply_right]
-    · rw [swap_apply_of_ne_of_ne hax hay]
-      -- Need: swap x y (σ a) = σ a
-      -- σ a ≠ x because if σ a = x then a = σ⁻¹ x = x (since σ fixes x), contradiction
-      have hσa_ne_x : σ a ≠ x := by
-        intro h
-        have heq : σ.symm (σ a) = σ.symm x := congrArg σ.symm h
-        simp only [Equiv.symm_apply_apply] at heq
-        rw [← hσx, Equiv.symm_apply_apply] at heq
-        exact hax heq
-      have hσa_ne_y : σ a ≠ y := by
-        intro h
-        have heq : σ.symm (σ a) = σ.symm y := congrArg σ.symm h
-        simp only [Equiv.symm_apply_apply] at heq
-        rw [← hσy, Equiv.symm_apply_apply] at heq
-        exact hay heq
-      rw [swap_apply_of_ne_of_ne hσa_ne_x hσa_ne_y]
 
 /-- Helper: (swap x y)^n = 1 when n is even -/
 lemma swap_pow_even {α : Type*} [DecidableEq α] (x y : α) (n : ℕ) (hn : n % 2 = 0) :
@@ -3718,106 +3422,5 @@ theorem keeler_theorem {α : Type*} [DecidableEq α] [Fintype α]
         simp only [List.get_eq_getElem, List.getElem_replicate]
         exact Nat.sub_pos_of_lt (cd.all_length_ge_2 _ (List.get_mem cd.cycles ⟨i, hi⟩)))
       hx_notin hy_notin hxy
-
-/-! ## Part 8: Transposition Counts -/
-
-/-- The number of transpositions used by Keeler's original algorithm.
-
-    For a permutation σ with r disjoint cycles of lengths k₁, k₂, ..., kᵣ:
-    - Each kᵢ-cycle requires kᵢ + 2 transpositions
-    - After r cycles, helpers are swapped iff r is odd
-    - If r is odd, one additional (x,y) swap is needed
-
-    **Total**: Σᵢ(kᵢ + 2) + (r mod 2) = n + 2r + (r mod 2)
-
-    where n = Σᵢ kᵢ = σ.support.card (number of non-fixed elements)
-    and r = σ.cycleType.card (number of disjoint cycles).
-
-    **Note**: This is NOT optimal for r ≥ 3. See `optimalTranspositionCount`. -/
-def keelerTranspositionCount {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) : ℕ :=
-  let n := σ.support.card -- number of moved elements
-  let r := σ.cycleType.card -- number of cycles
-  n + 2 * r + r % 2
-
-/-- The optimal number of transpositions to restore a permutation using two helpers.
-
-    Evans et al. (2014) prove that for any **nontrivial** permutation σ with n
-    non-fixed elements and r ≥ 1 disjoint cycles, the minimum number of distinct
-    transpositions (each involving at least one helper) needed to restore σ is
-    exactly **n + r + 2**.
-
-    **Edge case**: For the identity permutation (r = 0), zero transpositions suffice.
-    The Evans bound explicitly assumes "the permutation is nontrivial."
-
-    For nontrivial permutations, this improves on Keeler's bound for r ≥ 3:
-
-    | r | Keeler: n+2r+(r%2) | Evans: n+r+2 |
-    |---|-------------------|--------------|
-    | 1 | n + 3             | n + 3        |
-    | 2 | n + 4             | n + 4        |
-    | 3 | n + 7             | n + 5        |
-    | 4 | n + 8             | n + 6        |
-
-    The improved algorithm uses a more sophisticated assignment of helpers to
-    cycle elements, avoiding redundant swaps between cycles.
-
-    Reference: Evans, Huang, Nguyen, "Keeler's Theorem and Products of Distinct
-    Transpositions", American Mathematical Monthly 121 (2014), 136-144. -/
-def optimalTranspositionCount {α : Type*} [DecidableEq α] [Fintype α] (σ : Perm α) : ℕ :=
-  let n := σ.support.card -- number of moved elements
-  let r := σ.cycleType.card -- number of cycles
-  if r = 0 then 0 else n + r + 2
-
-/-- Keeler's algorithm achieves its stated transposition count. -/
-theorem keeler_achieves_count {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (x y : α)
-    (hx : x ∉ σ.support)
-    (hy : y ∉ σ.support)
-    (hxy : x ≠ y) :
-    ∃ (seq : TranspositionSeq α),
-      applySeq σ seq = 1 ∧
-      allInvolveHelper seq x y ∧
-      allDistinct seq ∧
-      seq.length = keelerTranspositionCount σ := by
-  sorry
-
-/-- The optimal lower bound: any valid restoration sequence requires at least
-    n + r + 2 transpositions, where n is the number of moved elements and r
-    is the number of disjoint cycles.
-
-    This is the true optimality result from Evans et al. (2014), Theorem 1.
-
-    **Proof sketch**: Each of the n non-fixed elements must be "touched" by
-    at least one transposition. Additionally, coordinating the helpers across
-    r cycles requires at least r + 2 additional transpositions. The paper
-    provides a detailed counting argument showing this bound is tight. -/
-theorem optimal_lower_bound {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (x y : α)
-    (hx : x ∉ σ.support)
-    (hy : y ∉ σ.support)
-    (hxy : x ≠ y) :
-    ∀ (seq : TranspositionSeq α),
-      applySeq σ seq = 1 →
-      allInvolveHelper seq x y →
-      allDistinct seq →
-      seq.length ≥ optimalTranspositionCount σ := by
-  sorry
-
-/-- There exists an algorithm achieving the optimal bound n + r + 2.
-
-    This is the constructive part of Evans et al. (2014), Theorem 1.
-    The improved algorithm assigns helpers to cycle elements more efficiently
-    than Keeler's original construction. -/
-theorem optimal_achievable {α : Type*} [DecidableEq α] [Fintype α]
-    (σ : Perm α) (x y : α)
-    (hx : x ∉ σ.support)
-    (hy : y ∉ σ.support)
-    (hxy : x ≠ y) :
-    ∃ (seq : TranspositionSeq α),
-      applySeq σ seq = 1 ∧
-      allInvolveHelper seq x y ∧
-      allDistinct seq ∧
-      seq.length = optimalTranspositionCount σ := by
-  sorry
 
 end KeelerAlgorithm
