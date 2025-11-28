@@ -16,6 +16,16 @@ Created by Ken Keeler (PhD in applied mathematics) for the Futurama episode "The
 lake build
 ```
 
+## Tests
+
+Run property-based tests (using [Plausible](https://github.com/leanprover-community/plausible)):
+
+```bash
+lake build FuturamaTheoremTest
+```
+
+The tests verify algorithm correctness on random permutations before the formal proofs existed.
+
 ## Structure
 
 - `FuturamaTheorem/KeelerAlgorithm.lean` — Core algorithm and main theorem (fully proven)
