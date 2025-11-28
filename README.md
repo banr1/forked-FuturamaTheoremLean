@@ -2,6 +2,8 @@
 
 Formalization of the **Futurama Theorem** (Keeler's Theorem) in Lean 4 with Mathlib.
 
+> ⚠️ **Disclaimer**: This formalization was entirely "vibe-coded" with [Claude](https://claude.ai) (Anthropic's AI assistant). While the proofs compile and pass Lean's type checker, the definitions and theorem statements may contain subtle errors or fail to accurately capture the intended mathematical result. Use with appropriate skepticism and please report any issues!
+
 ## The Theorem
 
 Any permutation σ can be restored to the identity using a sequence of **distinct transpositions**, where each transposition involves at least one of two fresh helper elements x, y.
